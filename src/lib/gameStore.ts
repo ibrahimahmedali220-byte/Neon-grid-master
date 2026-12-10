@@ -1,9 +1,10 @@
 // Game Store - LocalStorage based persistence
+import { calculateRankDelta, getCurrentSeasonInfo } from '@/lib/rankSystem';
 
 export interface GameHistory {
   id: string;
   result: 'win' | 'loss' | 'draw';
-  opponent: 'computer' | 'friend' | 'online';
+  opponent: 'computer' | 'friend' | 'online' | 'infinity';
   difficulty?: 'easy' | 'medium' | 'hard';
   date: string;
 }
@@ -31,6 +32,19 @@ export interface Task {
   type: 'wins' | 'plays' | 'daily';
 }
 
+export type DailyMissionKind = 'win_any' | 'play_ai' | 'play_infinity' | 'solve_puzzle' | 'play_online';
+
+export interface DailyMission {
+  id: string;
+  title: string;
+  description: string;
+  kind: DailyMissionKind;
+  target: number;
+  current: number;
+  reward: number;
+  claimed: boolean;
+}
+
 export interface SessionWins {
   player: number;
   opponent: number;
@@ -41,6 +55,7 @@ export interface LeaderboardEntry {
   name: string;
   winStreak: number;
   totalWins: number;
+  rankPoints?: number;
   isCurrentUser?: boolean;
 }
 
@@ -60,8 +75,17 @@ export interface GameState {
   selectedAvatar: string;
   tasks: Task[];
   lastDailyBonus: string | null;
+  loginStreak: number;
+  lastStreakDate: string | null;
+  dailyMissionsDate: string | null;
+  dailyMissions: DailyMission[];
+  rankPoints: number;
+  seasonId: string;
+  seasonWins: number;
+  seasonGames: number;
   referralCode: string;
   referralCount: number;
+  redeemedReferralCode: string | null;
   sessionWins: SessionWins;
 }
 
@@ -219,6 +243,51 @@ const DEFAULT_TASKS: Task[] = [
   { id: 'play-20', name: 'Dedicated', description: 'Play 20 games', target: 20, current: 0, reward: 15, completed: false, type: 'plays' },
 ];
 
+export const STREAK_REWARDS = [10, 15, 25, 35, 50, 75, 150] as const;
+
+const getTodayKey = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const getYesterdayKey = (): string => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const DAILY_MISSION_POOL: Omit<DailyMission, 'current' | 'claimed'>[] = [
+  { id: 'dm-win-2', title: 'Daily Victor', description: 'Win 2 matches in any mode', kind: 'win_any', target: 2, reward: 25 },
+  { id: 'dm-ai-2', title: 'AI Challenger', description: 'Play 2 VS Computer matches', kind: 'play_ai', target: 2, reward: 20 },
+  { id: 'dm-inf-1', title: 'Bolt Runner', description: 'Play 1 Infinity Bolt match', kind: 'play_infinity', target: 1, reward: 25 },
+  { id: 'dm-puz-2', title: 'Brain Teaser', description: 'Solve 2 Brain Master puzzles', kind: 'solve_puzzle', target: 2, reward: 30 },
+  { id: 'dm-onl-1', title: 'Online Contender', description: 'Play 1 Online match', kind: 'play_online', target: 1, reward: 35 },
+];
+
+const buildDailyMissions = (dateKey: string): DailyMission[] => {
+  // Deterministic daily rotation of 3 missions (always includes a match & variety)
+  const hash = dateKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const picked: DailyMission[] = [];
+  for (let i = 0; i < 3; i++) {
+    const template = DAILY_MISSION_POOL[(hash + i * 2) % DAILY_MISSION_POOL.length];
+    if (!picked.some((m) => m.id === template.id)) {
+      picked.push({ ...template, current: 0, claimed: false });
+    }
+  }
+  while (picked.length < 3) {
+    const fallback = DAILY_MISSION_POOL.find((t) => !picked.some((m) => m.id === t.id));
+    if (!fallback) break;
+    picked.push({ ...fallback, current: 0, claimed: false });
+  }
+  return picked;
+};
+
 const generateReferralCode = (): string => {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let code = 'TTT-';
@@ -231,38 +300,65 @@ const generateReferralCode = (): string => {
 const STORAGE_KEY = 'tic-tac-toe-premium';
 
 export const getGameState = (): GameState => {
+  const todayKey = getTodayKey();
+  const season = getCurrentSeasonInfo();
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored) {
-    const state = JSON.parse(stored);
-    // Merge stored items with new default items (to add new store items)
-    const existingItemIds = (state.storeItems || []).map((item: StoreItem) => item.id);
-    const newItems = DEFAULT_STORE_ITEMS.filter(item => !existingItemIds.includes(item.id));
-    const mergedStoreItems = [...(state.storeItems || []), ...newItems];
-    
-    // Ensure all fields exist
-    return {
-      coins: state.coins ?? 100,
-      userName: state.userName ?? 'Player',
-      totalGames: state.totalGames ?? 0,
-      totalWins: state.totalWins ?? 0,
-      currentWinStreak: state.currentWinStreak ?? 0,
-      bestWinStreak: state.bestWinStreak ?? 0,
-      gameHistory: state.gameHistory ?? [],
-      storeItems: mergedStoreItems,
-      selectedXColor: state.selectedXColor ?? '#00FFFF',
-      selectedOColor: state.selectedOColor ?? '#FF1493',
-      selectedTheme: state.selectedTheme ?? 'default',
-      selectedSoundPack: state.selectedSoundPack ?? 'default',
-      selectedAvatar: state.selectedAvatar ?? '👤',
-      tasks: state.tasks ?? DEFAULT_TASKS,
-      lastDailyBonus: state.lastDailyBonus ?? null,
-      referralCode: state.referralCode ?? generateReferralCode(),
-      referralCount: state.referralCount ?? 0,
-      sessionWins: state.sessionWins ?? { player: 0, opponent: 0 },
-    };
+    try {
+      const state = JSON.parse(stored);
+      // Merge stored items with new default items (to add new store items)
+      const existingItemIds = (state.storeItems || []).map((item: StoreItem) => item.id);
+      const newItems = DEFAULT_STORE_ITEMS.filter(item => !existingItemIds.includes(item.id));
+      const mergedStoreItems = [...(state.storeItems || []), ...newItems];
+
+      const storedSeasonId: string = state.seasonId ?? season.seasonId;
+      const seasonRolledOver = storedSeasonId !== season.seasonId;
+      const baseRp: number = typeof state.rankPoints === 'number' ? state.rankPoints : 900;
+      const nextRp = seasonRolledOver ? Math.max(900, Math.round((baseRp + 1000) / 2)) : baseRp;
+
+      const missionsFresh = state.dailyMissionsDate === todayKey && Array.isArray(state.dailyMissions) && state.dailyMissions.length > 0;
+      const dailyMissions: DailyMission[] = missionsFresh ? state.dailyMissions : buildDailyMissions(todayKey);
+
+      const normalized: GameState = {
+        coins: state.coins ?? 100,
+        userName: state.userName ?? 'Player',
+        totalGames: state.totalGames ?? 0,
+        totalWins: state.totalWins ?? 0,
+        currentWinStreak: state.currentWinStreak ?? 0,
+        bestWinStreak: state.bestWinStreak ?? 0,
+        gameHistory: state.gameHistory ?? [],
+        storeItems: mergedStoreItems,
+        selectedXColor: state.selectedXColor ?? '#00FFFF',
+        selectedOColor: state.selectedOColor ?? '#FF1493',
+        selectedTheme: state.selectedTheme ?? 'default',
+        selectedSoundPack: state.selectedSoundPack ?? 'default',
+        selectedAvatar: state.selectedAvatar ?? '👤',
+        tasks: state.tasks ?? DEFAULT_TASKS,
+        lastDailyBonus: state.lastDailyBonus ?? null,
+        loginStreak: typeof state.loginStreak === 'number' ? state.loginStreak : 0,
+        lastStreakDate: state.lastStreakDate ?? null,
+        dailyMissionsDate: todayKey,
+        dailyMissions,
+        rankPoints: nextRp,
+        seasonId: season.seasonId,
+        seasonWins: seasonRolledOver ? 0 : (state.seasonWins ?? 0),
+        seasonGames: seasonRolledOver ? 0 : (state.seasonGames ?? 0),
+        referralCode: state.referralCode ?? generateReferralCode(),
+        referralCount: state.referralCount ?? 0,
+        redeemedReferralCode: state.redeemedReferralCode ?? null,
+        sessionWins: state.sessionWins ?? { player: 0, opponent: 0 },
+      };
+
+      if (!missionsFresh || seasonRolledOver || typeof state.rankPoints !== 'number') {
+        saveGameState(normalized);
+      }
+      return normalized;
+    } catch {
+      // Fall through to clean default state if storage is corrupted
+    }
   }
   
-  return {
+  const fresh: GameState = {
     coins: 100,
     userName: 'Player',
     totalGames: 0,
@@ -278,10 +374,21 @@ export const getGameState = (): GameState => {
     selectedAvatar: '👤',
     tasks: DEFAULT_TASKS,
     lastDailyBonus: null,
+    loginStreak: 0,
+    lastStreakDate: null,
+    dailyMissionsDate: todayKey,
+    dailyMissions: buildDailyMissions(todayKey),
+    rankPoints: 900,
+    seasonId: season.seasonId,
+    seasonWins: 0,
+    seasonGames: 0,
     referralCode: generateReferralCode(),
     referralCount: 0,
+    redeemedReferralCode: null,
     sessionWins: { player: 0, opponent: 0 },
   };
+  saveGameState(fresh);
+  return fresh;
 };
 
 export const updateSessionWins = (result: 'win' | 'loss' | 'draw'): GameState => {
@@ -328,7 +435,11 @@ export const syncCoinsFromCloud = (cloudCoins: number): GameState => {
   return state;
 };
 
-export const addGameResult = (result: 'win' | 'loss' | 'draw', opponent: 'computer' | 'friend' | 'online', difficulty?: 'easy' | 'medium' | 'hard'): GameState => {
+export const addGameResult = (
+  result: 'win' | 'loss' | 'draw',
+  opponent: 'computer' | 'friend' | 'online' | 'infinity',
+  difficulty?: 'easy' | 'medium' | 'hard'
+): GameState => {
   const state = getGameState();
   
   const historyEntry: GameHistory = {
@@ -340,14 +451,15 @@ export const addGameResult = (result: 'win' | 'loss' | 'draw', opponent: 'comput
   };
   
   state.gameHistory.unshift(historyEntry);
-  // Keep only last 15 games
   if (state.gameHistory.length > 15) {
     state.gameHistory = state.gameHistory.slice(0, 15);
   }
   
   state.totalGames++;
+  state.seasonGames++;
   if (result === 'win') {
     state.totalWins++;
+    state.seasonWins++;
     state.coins += 5; // Win bonus
     state.currentWinStreak++;
     if (state.currentWinStreak > state.bestWinStreak) {
@@ -357,8 +469,12 @@ export const addGameResult = (result: 'win' | 'loss' | 'draw', opponent: 'comput
     state.currentWinStreak = 0; // Reset streak on loss or draw
   }
   state.coins += 2; // Play bonus
+
+  // Update competitive Rank Points (RP)
+  const rpDelta = calculateRankDelta(result, opponent, difficulty);
+  state.rankPoints = Math.max(0, state.rankPoints + rpDelta);
   
-  // Update tasks
+  // Update milestone tasks
   state.tasks = state.tasks.map(task => {
     if (task.completed) return task;
     
@@ -382,9 +498,110 @@ export const addGameResult = (result: 'win' | 'loss' | 'draw', opponent: 'comput
     
     return task;
   });
+
+  // Advance matching Daily Missions
+  state.dailyMissions = state.dailyMissions.map((mission) => {
+    if (mission.claimed || mission.current >= mission.target) return mission;
+    let inc = 0;
+    if (mission.kind === 'win_any' && result === 'win') inc = 1;
+    if (mission.kind === 'play_ai' && opponent === 'computer') inc = 1;
+    if (mission.kind === 'play_infinity' && opponent === 'infinity') inc = 1;
+    if (mission.kind === 'play_online' && opponent === 'online') inc = 1;
+    if (inc === 0) return mission;
+    return { ...mission, current: Math.min(mission.target, mission.current + inc) };
+  });
   
   saveGameState(state);
   return state;
+};
+
+export const recordPuzzleSolveForMissions = (): GameState => {
+  const state = getGameState();
+  state.dailyMissions = state.dailyMissions.map((mission) => {
+    if (mission.kind !== 'solve_puzzle' || mission.claimed || mission.current >= mission.target) {
+      return mission;
+    }
+    return { ...mission, current: Math.min(mission.target, mission.current + 1) };
+  });
+  saveGameState(state);
+  return state;
+};
+
+export const claimDailyMission = (missionId: string): { state: GameState; reward: number } | null => {
+  const state = getGameState();
+  const mission = state.dailyMissions.find((m) => m.id === missionId);
+  if (!mission || mission.claimed || mission.current < mission.target) return null;
+
+  mission.claimed = true;
+  state.coins += mission.reward;
+  saveGameState(state);
+  return { state, reward: mission.reward };
+};
+
+export const canClaimStreakToday = (state: GameState): boolean => {
+  return state.lastStreakDate !== getTodayKey();
+};
+
+export const getEffectiveLoginStreak = (state: GameState): number => {
+  const today = getTodayKey();
+  const yesterday = getYesterdayKey();
+  if (state.lastStreakDate === today || state.lastStreakDate === yesterday) {
+    return state.loginStreak;
+  }
+  return 0;
+};
+
+export const claimStreakReward = (): {
+  state: GameState;
+  day: number;
+  coinsEarned: number;
+  bonusUnlocked: string | null;
+} | null => {
+  const state = getGameState();
+  const today = getTodayKey();
+  if (state.lastStreakDate === today) return null;
+
+  const yesterday = getYesterdayKey();
+  const continued = state.lastStreakDate === yesterday;
+  const nextDay = continued ? (state.loginStreak >= 7 ? 1 : state.loginStreak + 1) : 1;
+  const coinsEarned = STREAK_REWARDS[nextDay - 1] ?? 10;
+
+  state.loginStreak = nextDay;
+  state.lastStreakDate = today;
+  state.lastDailyBonus = new Date().toDateString();
+  state.coins += coinsEarned;
+
+  let bonusUnlocked: string | null = null;
+  if (nextDay === 7) {
+    const lockedSpecial = state.storeItems.find((item) => !item.owned && item.type === 'avatar');
+    if (lockedSpecial) {
+      lockedSpecial.owned = true;
+      bonusUnlocked = `${lockedSpecial.avatar || '🎁'} ${lockedSpecial.name}`;
+    }
+  }
+
+  saveGameState(state);
+  return { state, day: nextDay, coinsEarned, bonusUnlocked };
+};
+
+export const redeemReferralCode = (rawCode: string): { ok: boolean; message: string; state?: GameState } => {
+  const state = getGameState();
+  const normalized = rawCode.trim().toUpperCase();
+
+  if (state.redeemedReferralCode) {
+    return { ok: false, message: 'You have already redeemed a referral code.' };
+  }
+  if (!/^TTT-[A-Z0-9]{6}$/.test(normalized)) {
+    return { ok: false, message: 'Enter a valid code like TTT-AB12CD.' };
+  }
+  if (normalized === state.referralCode.toUpperCase()) {
+    return { ok: false, message: 'You cannot redeem your own referral code.' };
+  }
+
+  state.redeemedReferralCode = normalized;
+  state.coins += 20;
+  saveGameState(state);
+  return { ok: true, message: '+20 bonus coins added!', state };
 };
 
 // Fallback leaderboard entry for current user when offline
@@ -400,6 +617,7 @@ export const getLeaderboard = (): LeaderboardEntry[] => {
       name: state.userName,
       winStreak: state.bestWinStreak,
       totalWins: state.totalWins,
+      rankPoints: state.rankPoints,
       isCurrentUser: true,
     },
   ];
@@ -450,15 +668,8 @@ export const updateUserName = (name: string): GameState => {
 };
 
 export const claimDailyBonus = (): GameState | null => {
-  const state = getGameState();
-  const today = new Date().toDateString();
-  
-  if (state.lastDailyBonus === today) return null;
-  
-  state.lastDailyBonus = today;
-  state.coins += 5;
-  saveGameState(state);
-  return state;
+  const claimed = claimStreakReward();
+  return claimed ? claimed.state : null;
 };
 
 export const simulateReferral = (): GameState => {

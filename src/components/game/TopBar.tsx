@@ -8,6 +8,7 @@ import { soundSystem } from '@/lib/soundSystem';
 import { Slider } from '@/components/ui/slider';
  import { ScrollArea } from '@/components/ui/scroll-area';
 import { getOrCreateProfile, type Profile } from '@/lib/socialStore';
+import { getGameState } from '@/lib/gameStore';
 
 interface TopBarProps {
   coins: number;
@@ -266,7 +267,7 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
             <AvatarImage src={userProfile.avatar_url} />
           ) : null}
           <AvatarFallback className="bg-gradient-to-br from-primary to-secondary text-lg">
-            👤
+            {getGameState().selectedAvatar || '👤'}
           </AvatarFallback>
         </Avatar>
       </button>

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, lazy, Suspense } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import LoadingScreen from '@/components/screens/LoadingScreen';
 import HomeScreen from '@/components/screens/HomeScreen';
 import AchievementPopup from '@/components/game/AchievementPopup';
@@ -100,14 +100,23 @@ const Index: React.FC = () => {
 
   // Silent sign-in: online multiplayer needs a session, but users never see a login screen
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (session?.user) {
-        setIsAuthenticated(true);
-        return;
-      }
-      const { error } = await supabase.auth.signInAnonymously();
-      setIsAuthenticated(!error);
-    });
+    if (!isSupabaseConfigured) {
+      setIsAuthenticated(false);
+      return;
+    }
+
+    supabase.auth.getSession()
+      .then(async ({ data: { session } }) => {
+        if (session?.user) {
+          setIsAuthenticated(true);
+          return;
+        }
+        const { error } = await supabase.auth.signInAnonymously();
+        setIsAuthenticated(!error);
+      })
+      .catch(() => {
+        setIsAuthenticated(false);
+      });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setIsAuthenticated(!!session?.user);
@@ -127,9 +136,9 @@ const Index: React.FC = () => {
     }
   }, [gameState.selectedSoundPack]);
 
-  const handleLoadingComplete = () => {
+  const handleLoadingComplete = useCallback(() => {
     setCurrentScreen('home');
-  };
+  }, []);
 
   const handlePlay = () => {
     setCurrentScreen('mode-select');
@@ -137,7 +146,10 @@ const Index: React.FC = () => {
 
   const handleSelectMode = (mode: GameMode) => {
     setSelectedMode(mode);
-    if (mode === 'computer') {
+    if (mode === 'infinity') {
+      setSelectedBoardSize(3);
+      setCurrentScreen('difficulty');
+    } else if (mode === 'computer') {
       setCurrentScreen('board-size');
     } else if (mode === 'online') {
       setCurrentScreen('online-lobby');
@@ -178,7 +190,11 @@ const Index: React.FC = () => {
 
   const handleGameEnd = useCallback(async (result: 'win' | 'loss' | 'draw') => {
     const opponent = selectedMode;
-    addGameResult(result, opponent, selectedMode === 'computer' ? selectedDifficulty : undefined);
+    addGameResult(
+      result,
+      opponent,
+      selectedMode === 'computer' || selectedMode === 'infinity' ? selectedDifficulty : undefined
+    );
     updateSessionWins(result);
     refreshGameState();
 
@@ -298,10 +314,10 @@ const Index: React.FC = () => {
         setCurrentScreen('mode-select');
         break;
       case 'difficulty':
-        setCurrentScreen('board-size');
+        setCurrentScreen(selectedMode === 'infinity' ? 'mode-select' : 'board-size');
         break;
       case 'game':
-        setCurrentScreen(selectedMode === 'computer' ? 'difficulty' : 'board-size');
+        setCurrentScreen(selectedMode === 'computer' || selectedMode === 'infinity' ? 'difficulty' : 'board-size');
         break;
       case 'online-lobby':
         setCurrentScreen('mode-select');
@@ -403,6 +419,7 @@ const Index: React.FC = () => {
             onUpdateName={handleUpdateName}
             onClaimDaily={handleClaimDaily}
             onSettings={() => openSettings('profile')}
+            onRefreshState={refreshGameState}
           />
         );
       case 'store':

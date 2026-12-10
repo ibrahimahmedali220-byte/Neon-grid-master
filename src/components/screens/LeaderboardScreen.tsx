@@ -1,8 +1,14 @@
-import React from 'react';
-import { ArrowLeft, Trophy, Medal, Crown, Flame } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, Trophy, Medal, Crown, Flame, Clock } from 'lucide-react';
 import CoinDisplay from '../game/CoinDisplay';
 import { motion } from 'framer-motion';
-import type { LeaderboardEntry } from '@/lib/gameStore';
+import { getGameState, type LeaderboardEntry } from '@/lib/gameStore';
+import {
+  getCurrentSeasonInfo,
+  getRankTier,
+  getRankProgressPercent,
+  estimateRpFromWins,
+} from '@/lib/rankSystem';
 
 interface LeaderboardScreenProps {
   leaderboard: LeaderboardEntry[];
@@ -15,6 +21,29 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   coins,
   onBack,
 }) => {
+  const [boardView, setBoardView] = useState<'season' | 'all-time'>('season');
+  const gameState = getGameState();
+  const season = getCurrentSeasonInfo();
+  const myTier = getRankTier(gameState.rankPoints);
+  const myProgress = getRankProgressPercent(gameState.rankPoints);
+
+  const enrichedLeaderboard = leaderboard
+    .map((entry) => {
+      const rp = entry.isCurrentUser
+        ? gameState.rankPoints
+        : entry.rankPoints ?? estimateRpFromWins(entry.totalWins, entry.winStreak);
+      return {
+        ...entry,
+        rankPoints: rp,
+        tier: getRankTier(rp),
+      };
+    })
+    .sort((a, b) =>
+      boardView === 'season'
+        ? (b.rankPoints ?? 0) - (a.rankPoints ?? 0)
+        : b.winStreak - a.winStreak || b.totalWins - a.totalWins
+    );
+
   const getRankIcon = (rank: number) => {
     switch (rank) {
       case 1:
@@ -61,12 +90,73 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
       </div>
       
       {/* Content */}
-      <div className="flex-1 overflow-auto px-4 py-6">
+      <div className="flex-1 overflow-auto px-4 py-6 space-y-6">
+        {/* Weekly Season & Player Rank Card */}
+        <div className="glass-card p-4 rounded-2xl neon-border-pink space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-2xl">{myTier.icon}</span>
+              <div>
+                <p className="font-orbitron text-sm font-bold text-foreground">
+                  Season {season.seasonNumber} • <span className={myTier.textClass}>{myTier.name}</span>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {gameState.rankPoints} RP • {gameState.seasonWins} season wins
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 text-xs font-orbitron text-primary bg-primary/10 px-2.5 py-1 rounded-lg">
+              <Clock className="w-3.5 h-3.5" />
+              <span>{season.timeRemainingLabel}</span>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
+              <span>{myTier.name}</span>
+              <span>
+                {myTier.nextMinRp ? `${myTier.nextMinRp - gameState.rankPoints} RP to next tier` : 'Top Tier Reached!'}
+              </span>
+            </div>
+            <div className="h-2 bg-muted rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-primary to-secondary transition-all duration-500"
+                style={{ width: `${myProgress}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setBoardView('season')}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-orbitron transition-colors ${
+                boardView === 'season'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted/40 text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Season Ranks
+            </button>
+            <button
+              type="button"
+              onClick={() => setBoardView('all-time')}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-orbitron transition-colors ${
+                boardView === 'all-time'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted/40 text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Best Streaks
+            </button>
+          </div>
+        </div>
+
         {/* Top 3 Podium */}
-        <div className="glass-card p-6 rounded-2xl neon-border-cyan mb-6">
+        <div className="glass-card p-6 rounded-2xl neon-border-cyan">
           <div className="flex items-end justify-center gap-4 h-48">
             {/* 2nd Place */}
-            {leaderboard[1] && (
+            {enrichedLeaderboard[1] && (
               <motion.div 
                 initial={{ y: 50, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
@@ -77,11 +167,17 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   🥈
                 </div>
                 <p className="font-orbitron text-sm font-bold text-center truncate max-w-[80px]">
-                  {leaderboard[1].name}
+                  {enrichedLeaderboard[1].name}
                 </p>
                 <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Flame className="w-3 h-3 text-orange-400" />
-                  {leaderboard[1].winStreak}
+                  {boardView === 'season' ? (
+                    <span>{enrichedLeaderboard[1].rankPoints} RP</span>
+                  ) : (
+                    <>
+                      <Flame className="w-3 h-3 text-orange-400" />
+                      {enrichedLeaderboard[1].winStreak}
+                    </>
+                  )}
                 </div>
                 <div className="w-20 h-24 bg-gray-400/30 rounded-t-lg mt-2 flex items-center justify-center">
                   <span className="font-orbitron text-2xl font-bold text-gray-300">2</span>
@@ -90,7 +186,7 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             )}
             
             {/* 1st Place */}
-            {leaderboard[0] && (
+            {enrichedLeaderboard[0] && (
               <motion.div 
                 initial={{ y: 50, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
@@ -102,11 +198,17 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   🏆
                 </div>
                 <p className="font-orbitron text-sm font-bold text-center truncate max-w-[100px] neon-text-cyan">
-                  {leaderboard[0].name}
+                  {enrichedLeaderboard[0].name}
                 </p>
                 <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Flame className="w-3 h-3 text-orange-400" />
-                  {leaderboard[0].winStreak}
+                  {boardView === 'season' ? (
+                    <span>{enrichedLeaderboard[0].rankPoints} RP</span>
+                  ) : (
+                    <>
+                      <Flame className="w-3 h-3 text-orange-400" />
+                      {enrichedLeaderboard[0].winStreak}
+                    </>
+                  )}
                 </div>
                 <div className="w-24 h-32 bg-yellow-500/30 rounded-t-lg mt-2 flex items-center justify-center">
                   <span className="font-orbitron text-3xl font-bold text-yellow-400">1</span>
@@ -115,7 +217,7 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             )}
             
             {/* 3rd Place */}
-            {leaderboard[2] && (
+            {enrichedLeaderboard[2] && (
               <motion.div 
                 initial={{ y: 50, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
@@ -126,11 +228,17 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   🥉
                 </div>
                 <p className="font-orbitron text-sm font-bold text-center truncate max-w-[70px]">
-                  {leaderboard[2].name}
+                  {enrichedLeaderboard[2].name}
                 </p>
                 <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Flame className="w-3 h-3 text-orange-400" />
-                  {leaderboard[2].winStreak}
+                  {boardView === 'season' ? (
+                    <span>{enrichedLeaderboard[2].rankPoints} RP</span>
+                  ) : (
+                    <>
+                      <Flame className="w-3 h-3 text-orange-400" />
+                      {enrichedLeaderboard[2].winStreak}
+                    </>
+                  )}
                 </div>
                 <div className="w-16 h-16 bg-amber-600/30 rounded-t-lg mt-2 flex items-center justify-center">
                   <span className="font-orbitron text-xl font-bold text-amber-500">3</span>
@@ -144,11 +252,11 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
         <div className="glass-card p-4 rounded-2xl">
           <h3 className="font-orbitron text-lg font-bold mb-4 neon-text-pink flex items-center gap-2">
             <Flame className="w-5 h-5 text-orange-400" />
-            Top Players
+            {boardView === 'season' ? `Season ${season.seasonNumber} Standings` : 'Top Players'}
           </h3>
           
           <div className="space-y-2">
-            {leaderboard.map((entry, index) => (
+            {enrichedLeaderboard.map((entry, index) => (
               <motion.div 
                 key={entry.id}
                 initial={{ x: -50, opacity: 0 }}
@@ -159,26 +267,42 @@ const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                 <div className="flex items-center gap-3">
                   {getRankIcon(index + 1)}
                   <div>
-                    <p className={`font-semibold ${entry.isCurrentUser ? 'neon-text-cyan' : ''}`}>
-                      {entry.name} {entry.isCurrentUser && '(You)'}
-                    </p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className={`font-semibold ${entry.isCurrentUser ? 'neon-text-cyan' : ''}`}>
+                        {entry.name} {entry.isCurrentUser && '(You)'}
+                      </p>
+                      <span className={`text-[10px] font-orbitron px-2 py-0.5 rounded-full border ${entry.tier.badgeClass}`}>
+                        {entry.tier.icon} {entry.tier.name}
+                      </span>
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       {entry.totalWins} total wins
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="flex items-center gap-1 text-lg font-orbitron font-bold">
-                    <Flame className="w-5 h-5 text-orange-400" />
-                    <span className="neon-text-pink">{entry.winStreak}</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Win Streak</p>
+                  {boardView === 'season' ? (
+                    <>
+                      <div className="text-base font-orbitron font-bold neon-text-cyan">
+                        {entry.rankPoints} RP
+                      </div>
+                      <p className="text-xs text-muted-foreground">Streak: {entry.winStreak}</p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1 justify-end text-lg font-orbitron font-bold">
+                        <Flame className="w-5 h-5 text-orange-400" />
+                        <span className="neon-text-pink">{entry.winStreak}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">Win Streak</p>
+                    </>
+                  )}
                 </div>
               </motion.div>
             ))}
           </div>
           
-          {leaderboard.length === 0 && (
+          {enrichedLeaderboard.length === 0 && (
             <p className="text-center text-muted-foreground py-8">
               No players yet. Start playing to get on the leaderboard!
             </p>

@@ -1,9 +1,9 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import LevelDisplay from '../game/LevelDisplay';
-import { ArrowLeft, Star } from 'lucide-react';
+import { ArrowLeft, Star, Zap } from 'lucide-react';
 
-export type GameMode = 'computer' | 'friend' | 'online';
+export type GameMode = 'computer' | 'friend' | 'online' | 'infinity';
 
 interface ModeSelectScreenProps {
   onSelectMode: (mode: GameMode) => void;
@@ -13,6 +13,7 @@ interface ModeSelectScreenProps {
 const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({ onSelectMode, onBack }) => {
   const modes = [
     { id: 'computer' as GameMode, icon: '🤖', title: 'VS Computer', desc: 'Challenge our AI' },
+    { id: 'infinity' as GameMode, icon: '⚡', title: 'Infinity Bolt', desc: 'Max 3 marks each • No Draws' },
     { id: 'friend' as GameMode, icon: '👥', title: 'VS Friend', desc: 'Play offline together' },
     { id: 'online' as GameMode, icon: '🌐', title: 'Online Friends', desc: 'Play with anyone' },
   ];
@@ -41,7 +42,7 @@ const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({ onSelectMode, onBac
         </h2>
         <p className="text-muted-foreground mb-8 slide-up">Choose how you want to play</p>
         
-        <div className="flex flex-col gap-6 w-full max-w-md">
+        <div className="flex flex-col gap-5 w-full max-w-md">
           {modes.map((mode, index) => (
             <motion.button
               key={mode.id}
@@ -57,6 +58,12 @@ const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({ onSelectMode, onBac
                 <h3 className="font-orbitron text-xl font-bold text-foreground">{mode.title}</h3>
                 <p className="text-muted-foreground">{mode.desc}</p>
               </div>
+              {mode.id === 'infinity' && (
+                <div className="flex items-center gap-1 bg-primary/20 px-2.5 py-1 rounded-full">
+                  <Zap className="w-3.5 h-3.5 text-primary" />
+                  <span className="text-xs font-orbitron text-primary">No Draw!</span>
+                </div>
+              )}
               {mode.id === 'online' && (
                 <div className="flex items-center gap-1 bg-accent/20 px-2 py-1 rounded-full">
                   <Star className="w-4 h-4 text-accent fill-accent" />

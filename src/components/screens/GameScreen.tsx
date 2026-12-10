@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, RotateCcw, RefreshCw, Home, Trophy } from 'lucide-react';
+import { ArrowLeft, RotateCcw, RefreshCw, Home, Trophy, Zap } from 'lucide-react';
 import GameBoard from '../game/GameBoard';
 import ResultPopup from '../game/ResultPopup';
 import { 
   checkWinner, isBoardFull, getAIMove, 
   checkWinnerNxN, isBoardFullNxN, getAIMoveNxN, getWinLength, createEmptyBoard,
+  applyInfinityMove, getInfinityAIMove,
   type Board, type Player, type Difficulty 
 } from '@/lib/gameAI';
 import { soundSystem } from '@/lib/soundSystem';
@@ -28,7 +29,9 @@ interface GameScreenProps {
 
 interface Move {
   board: Board;
-  player: Player;
+  player: 'X' | 'O';
+  xQueue: number[];
+  oQueue: number[];
 }
 
 const GameScreen: React.FC<GameScreenProps> = ({
@@ -44,12 +47,15 @@ const GameScreen: React.FC<GameScreenProps> = ({
   onHome,
   onResetSession,
 }) => {
-  const size = boardSize;
+  const isInfinity = mode === 'infinity';
+  const size = isInfinity ? 3 : boardSize;
   const winLength = getWinLength(size);
-  const totalCells = size * size;
 
   const [board, setBoard] = useState<Board>(createEmptyBoard(size));
   const [currentPlayer, setCurrentPlayer] = useState<'X' | 'O'>('X');
+  const [xQueue, setXQueue] = useState<number[]>([]);
+  const [oQueue, setOQueue] = useState<number[]>([]);
+  const [infinityOpponent, setInfinityOpponent] = useState<'ai' | 'friend'>('ai');
   const [gameOver, setGameOver] = useState(false);
   const [winner, setWinner] = useState<Player>(null);
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
@@ -57,7 +63,19 @@ const GameScreen: React.FC<GameScreenProps> = ({
   const [moveHistory, setMoveHistory] = useState<Move[]>([]);
   const [isAIThinking, setIsAIThinking] = useState(false);
   
-  const isComputerTurn = mode === 'computer' && currentPlayer === 'O' && !gameOver;
+  const playingVsAI = mode === 'computer' || (isInfinity && infinityOpponent === 'ai');
+  const isComputerTurn = playingVsAI && currentPlayer === 'O' && !gameOver;
+
+  const fadingIndex =
+    isInfinity && !gameOver
+      ? currentPlayer === 'X'
+        ? xQueue.length >= 3
+          ? xQueue[0]
+          : null
+        : oQueue.length >= 3
+          ? oQueue[0]
+          : null
+      : null;
 
   const doCheckWinner = useCallback((b: Board) => {
     if (size === 3) return checkWinner(b);
@@ -65,13 +83,16 @@ const GameScreen: React.FC<GameScreenProps> = ({
   }, [size, winLength]);
 
   const doIsBoardFull = useCallback((b: Board) => {
+    if (isInfinity) return false;
     if (size === 3) return isBoardFull(b);
     return isBoardFullNxN(b);
-  }, [size]);
+  }, [size, isInfinity]);
   
   const resetGame = useCallback(() => {
     setBoard(createEmptyBoard(size));
     setCurrentPlayer('X');
+    setXQueue([]);
+    setOQueue([]);
     setGameOver(false);
     setWinner(null);
     setWinningLine(null);
@@ -82,14 +103,26 @@ const GameScreen: React.FC<GameScreenProps> = ({
   
   const handleCellClick = useCallback((index: number) => {
     if (board[index] || gameOver || isAIThinking) return;
-    if (mode === 'computer' && currentPlayer === 'O') return;
+    if (playingVsAI && currentPlayer === 'O') return;
     
     soundSystem.playMove();
     
-    const newBoard = [...board];
-    newBoard[index] = currentPlayer;
-    
-    setMoveHistory(prev => [...prev, { board: [...board], player: currentPlayer }]);
+    setMoveHistory(prev => [
+      ...prev,
+      { board: [...board], player: currentPlayer, xQueue: [...xQueue], oQueue: [...oQueue] }
+    ]);
+
+    let newBoard: Board;
+    if (isInfinity) {
+      const next = applyInfinityMove(board, xQueue, oQueue, index, currentPlayer);
+      newBoard = next.board;
+      setXQueue(next.xQueue);
+      setOQueue(next.oQueue);
+    } else {
+      newBoard = [...board];
+      newBoard[index] = currentPlayer;
+    }
+
     setBoard(newBoard);
     
     const result = doCheckWinner(newBoard);
@@ -106,7 +139,7 @@ const GameScreen: React.FC<GameScreenProps> = ({
     }
     
     setCurrentPlayer(currentPlayer === 'X' ? 'O' : 'X');
-  }, [board, currentPlayer, gameOver, isAIThinking, mode, doCheckWinner, doIsBoardFull]);
+  }, [board, currentPlayer, xQueue, oQueue, gameOver, isAIThinking, playingVsAI, isInfinity, doCheckWinner, doIsBoardFull]);
   
   // AI Move
   useEffect(() => {
@@ -114,7 +147,9 @@ const GameScreen: React.FC<GameScreenProps> = ({
       setIsAIThinking(true);
       const timeout = setTimeout(() => {
         let aiMove: number;
-        if (size === 3) {
+        if (isInfinity) {
+          aiMove = getInfinityAIMove(board, xQueue, oQueue, difficulty);
+        } else if (size === 3) {
           aiMove = getAIMove(board, difficulty);
         } else {
           aiMove = getAIMoveNxN(board, size, winLength, difficulty);
@@ -122,11 +157,22 @@ const GameScreen: React.FC<GameScreenProps> = ({
         
         if (aiMove !== -1) {
           soundSystem.playMove();
+          setMoveHistory(prev => [
+            ...prev,
+            { board: [...board], player: 'O', xQueue: [...xQueue], oQueue: [...oQueue] }
+          ]);
+
+          let newBoard: Board;
+          if (isInfinity) {
+            const next = applyInfinityMove(board, xQueue, oQueue, aiMove, 'O');
+            newBoard = next.board;
+            setXQueue(next.xQueue);
+            setOQueue(next.oQueue);
+          } else {
+            newBoard = [...board];
+            newBoard[aiMove] = 'O';
+          }
           
-          const newBoard = [...board];
-          newBoard[aiMove] = 'O';
-          
-          setMoveHistory(prev => [...prev, { board: [...board], player: 'O' }]);
           setBoard(newBoard);
           
           const result = doCheckWinner(newBoard);
@@ -141,11 +187,11 @@ const GameScreen: React.FC<GameScreenProps> = ({
           }
         }
         setIsAIThinking(false);
-      }, 500 + Math.random() * 500);
+      }, 450 + Math.random() * 400);
       
       return () => clearTimeout(timeout);
     }
-  }, [isComputerTurn, board, difficulty, gameOver, size, winLength, doCheckWinner, doIsBoardFull]);
+  }, [isComputerTurn, board, xQueue, oQueue, difficulty, gameOver, size, winLength, isInfinity, doCheckWinner, doIsBoardFull]);
   
   // Show result popup and play sound
   useEffect(() => {
@@ -157,7 +203,7 @@ const GameScreen: React.FC<GameScreenProps> = ({
         if (!winner) {
           result = 'draw';
           soundSystem.playDraw();
-        } else if (mode === 'computer') {
+        } else if (playingVsAI) {
           result = winner === 'X' ? 'win' : 'loss';
           if (result === 'win') soundSystem.playWin();
           else soundSystem.playLose();
@@ -167,31 +213,34 @@ const GameScreen: React.FC<GameScreenProps> = ({
         }
         
         onGameEnd(result);
-      }, 1000);
+      }, 900);
       
       return () => clearTimeout(timeout);
     }
-  }, [gameOver, winner, mode, onGameEnd]);
+  }, [gameOver, winner, playingVsAI, onGameEnd]);
   
   const handleUndo = () => {
-    if (moveHistory.length === 0) return;
+    if (moveHistory.length === 0 || isAIThinking) return;
     soundSystem.playClick();
     
-    const undoCount = mode === 'computer' && moveHistory.length >= 2 ? 2 : 1;
+    const undoCount = playingVsAI && moveHistory.length >= 2 ? 2 : 1;
+    const restoredMove = moveHistory[moveHistory.length - undoCount];
     const newHistory = moveHistory.slice(0, -undoCount);
     
-    if (newHistory.length > 0) {
-      const lastMove = newHistory[newHistory.length - 1];
-      setBoard(lastMove.board);
-    } else {
-      setBoard(createEmptyBoard(size));
-    }
-    
+    setBoard(restoredMove.board);
+    setXQueue(restoredMove.xQueue);
+    setOQueue(restoredMove.oQueue);
+    setCurrentPlayer(restoredMove.player);
     setMoveHistory(newHistory);
-    setCurrentPlayer('X');
     setGameOver(false);
     setWinner(null);
     setWinningLine(null);
+  };
+
+  const handleToggleInfinityOpponent = () => {
+    soundSystem.playClick();
+    setInfinityOpponent(prev => (prev === 'ai' ? 'friend' : 'ai'));
+    resetGame();
   };
 
   const handleBack = () => { soundSystem.playClick(); onBack(); };
@@ -199,17 +248,23 @@ const GameScreen: React.FC<GameScreenProps> = ({
   const handleResetGame = () => { soundSystem.playClick(); resetGame(); };
   
   const getPlayerLabel = () => {
-    if (mode === 'computer') return currentPlayer === 'X' ? 'Your Turn' : 'Computer Thinking...';
+    if (playingVsAI) return currentPlayer === 'X' ? 'Your Turn' : 'Computer Thinking...';
     return `Player ${currentPlayer}'s Turn`;
   };
   
   const getResult = (): 'win' | 'loss' | 'draw' => {
     if (!winner) return 'draw';
-    if (mode === 'computer') return winner === 'X' ? 'win' : 'loss';
     return winner === 'X' ? 'win' : 'loss';
   };
 
   const sizeLabel = `${size}×${size}`;
+  const modeLabel = isInfinity
+    ? `⚡ Infinity (${infinityOpponent === 'ai' ? difficulty : '2P'})`
+    : mode === 'computer'
+      ? `VS AI (${difficulty}) ${sizeLabel}`
+      : mode === 'friend'
+        ? `VS Friend ${sizeLabel}`
+        : 'Online';
   
   return (
     <div className="min-h-screen flex flex-col grid-lines">
@@ -219,7 +274,7 @@ const GameScreen: React.FC<GameScreenProps> = ({
           <ArrowLeft className="w-6 h-6 text-primary" />
         </button>
         
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <div className="glass-card px-3 py-2 rounded-xl flex items-center gap-2">
             <Trophy className="w-4 h-4 text-primary" />
             <span className="font-orbitron text-sm">
@@ -229,8 +284,8 @@ const GameScreen: React.FC<GameScreenProps> = ({
             </span>
           </div>
           <div className="glass-card px-4 py-2 rounded-xl">
-            <span className="font-orbitron text-sm text-muted-foreground uppercase">
-              {mode === 'computer' ? `VS AI (${difficulty}) ${sizeLabel}` : mode === 'friend' ? `VS Friend ${sizeLabel}` : 'Online'}
+            <span className="font-orbitron text-xs sm:text-sm text-muted-foreground uppercase">
+              {modeLabel}
             </span>
           </div>
         </div>
@@ -248,6 +303,12 @@ const GameScreen: React.FC<GameScreenProps> = ({
               {getPlayerLabel()}
             </span>
           </p>
+          {isInfinity && (
+            <p className="text-xs text-muted-foreground mt-1 flex items-center justify-center gap-1">
+              <Zap className="w-3.5 h-3.5 text-primary" />
+              Max 3 marks each — dashed mark vanishes next!
+            </p>
+          )}
         </div>
         
         <div className={`w-full scale-in ${size === 3 ? 'max-w-[400px]' : size === 4 ? 'max-w-[450px]' : 'max-w-[500px]'}`}>
@@ -260,17 +321,24 @@ const GameScreen: React.FC<GameScreenProps> = ({
             theme={theme}
             disabled={gameOver || isAIThinking}
             gridSize={size}
+            fadingIndex={fadingIndex}
           />
         </div>
         
-        <div className="flex items-center gap-4 mt-8">
-          <button onClick={handleUndo} disabled={moveHistory.length === 0 || gameOver}
+        <div className="flex flex-wrap items-center justify-center gap-3 mt-8">
+          <button onClick={handleUndo} disabled={moveHistory.length === 0 || gameOver || isAIThinking}
             className="glass-card p-3 rounded-xl hover:scale-110 transition-transform duration-200 disabled:opacity-50 disabled:cursor-not-allowed neon-border-cyan" title="Undo">
             <RotateCcw className="w-6 h-6 text-primary" />
           </button>
           <button onClick={handleResetGame} className="glass-card p-3 rounded-xl hover:scale-110 transition-transform duration-200 neon-border-cyan" title="New Game">
             <RefreshCw className="w-6 h-6 text-primary" />
           </button>
+          {isInfinity && (
+            <button onClick={handleToggleInfinityOpponent}
+              className="glass-card px-3 py-2 rounded-xl hover:scale-105 transition-transform duration-200 text-xs font-orbitron text-primary neon-border-cyan" title="Switch Opponent">
+              {infinityOpponent === 'ai' ? 'Switch to 2P' : 'Switch to AI'}
+            </button>
+          )}
           <button onClick={() => { soundSystem.playClick(); onResetSession(); }}
             className="glass-card px-3 py-2 rounded-xl hover:scale-105 transition-transform duration-200 text-xs font-orbitron text-muted-foreground neon-border-pink" title="Reset Score">
             Reset Score
@@ -279,7 +347,14 @@ const GameScreen: React.FC<GameScreenProps> = ({
       </div>
       
       {showResult && (
-        <ResultPopup result={getResult()} opponent={mode} winner={winner ?? undefined} onNewGame={resetGame} onHome={onHome} />
+        <ResultPopup
+          result={getResult()}
+          opponent={playingVsAI ? 'computer' : 'friend'}
+          modeLabel={modeLabel}
+          winner={winner ?? undefined}
+          onNewGame={resetGame}
+          onHome={onHome}
+        />
       )}
     </div>
   );

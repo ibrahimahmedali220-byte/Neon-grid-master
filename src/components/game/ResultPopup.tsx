@@ -1,12 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import NeonButton from './NeonButton';
-import { Coins } from 'lucide-react';
+import { Coins, Share2, Check } from 'lucide-react';
+import { getGameState } from '@/lib/gameStore';
+import { shareOrDownloadVictoryCard } from './VictoryShareCard';
+import { toast } from 'sonner';
 
 interface ResultPopupProps {
   result: 'win' | 'loss' | 'draw';
-  opponent?: 'computer' | 'friend' | 'online';
+  opponent?: 'computer' | 'friend' | 'online' | 'infinity';
+  modeLabel?: string;
   winner?: 'X' | 'O';
   onNewGame: () => void;
   onHome: () => void;
@@ -17,12 +21,48 @@ interface ResultPopupProps {
 const ResultPopup: React.FC<ResultPopupProps> = ({
   result,
   opponent = 'computer',
+  modeLabel,
   winner,
   onNewGame,
   onHome,
   coinsWon = 0,
   isChallengeMatch = false,
 }) => {
+  const [sharing, setSharing] = useState(false);
+  const [sharedDone, setSharedDone] = useState(false);
+
+  const handleShareVictory = async () => {
+    setSharing(true);
+    const state = getGameState();
+    const outcome = await shareOrDownloadVictoryCard({
+      playerName: state.userName,
+      modeLabel:
+        modeLabel ||
+        (opponent === 'online'
+          ? 'Online Battle'
+          : opponent === 'infinity'
+            ? 'Infinity Bolt'
+            : opponent === 'friend'
+              ? 'VS Friend'
+              : 'VS Computer'),
+      winStreak: Math.max(1, state.currentWinStreak),
+      rankPoints: state.rankPoints,
+      referralCode: state.referralCode,
+      coinsWon: isChallengeMatch ? coinsWon : 0,
+    });
+    setSharing(false);
+
+    if (outcome === 'shared') {
+      setSharedDone(true);
+      toast.success('Victory card ready to share!');
+    } else if (outcome === 'downloaded') {
+      setSharedDone(true);
+      toast.success('Victory card downloaded & invite text copied!');
+    } else {
+      toast.error('Could not create share card');
+    }
+  };
+
   const getResultContent = () => {
     if (result === 'draw') {
       return {
@@ -47,12 +87,17 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
     return {
       emoji: opponent === 'computer' ? '🤖🏆' : '🧑🏆',
       title: `${opponentName} Wins!`,
-      subtitle: isChallengeMatch ? 'Better luck next time!' : 'Better luck next time!',
+      subtitle: 'Better luck next time!',
       color: 'neon-text-pink',
     };
   };
   
   const content = getResultContent();
+  const primaryButtonLabel = isChallengeMatch
+    ? 'Back to Lobby'
+    : opponent === 'online'
+      ? 'Rematch 🔄'
+      : 'Play Again';
   
   return (
     <motion.div 
@@ -109,7 +154,7 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
         
         {/* Winner Symbol */}
         {winner && (
-          <div className="mb-8">
+          <div className="mb-6">
             <span 
               className="text-4xl font-orbitron font-black neon-pulse"
               style={{
@@ -120,11 +165,24 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
             </span>
           </div>
         )}
+
+        {/* Share Victory Card button on wins */}
+        {result === 'win' && (
+          <button
+            type="button"
+            onClick={handleShareVictory}
+            disabled={sharing}
+            className="mb-6 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl glass-card neon-border-pink text-xs font-orbitron text-secondary hover:scale-105 transition-transform disabled:opacity-60"
+          >
+            {sharedDone ? <Check className="w-4 h-4 text-green-400" /> : <Share2 className="w-4 h-4" />}
+            {sharing ? 'Creating Card...' : sharedDone ? 'Victory Card Ready!' : 'Share Victory Card'}
+          </button>
+        )}
         
         {/* Buttons */}
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
           <NeonButton onClick={onNewGame} variant="primary" size="lg">
-            {isChallengeMatch ? 'Back to Lobby' : 'Play Again'}
+            {primaryButtonLabel}
           </NeonButton>
           <NeonButton onClick={onHome} variant="ghost" size="lg">
             Home

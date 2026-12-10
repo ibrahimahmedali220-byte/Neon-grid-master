@@ -219,3 +219,135 @@ export const getWinLength = (size: number): number => {
 export const createEmptyBoard = (size: number): Board => {
   return Array(size * size).fill(null);
 };
+
+// ============= Infinity / Bolt Mode (Max 3 Marks Per Player, No Draws) =============
+
+export const applyInfinityMove = (
+  board: Board,
+  xQueue: number[],
+  oQueue: number[],
+  index: number,
+  player: 'X' | 'O'
+): { board: Board; xQueue: number[]; oQueue: number[]; removedIndex: number | null } => {
+  const newBoard = [...board];
+  const nextX = [...xQueue];
+  const nextO = [...oQueue];
+  let removedIndex: number | null = null;
+
+  if (player === 'X') {
+    if (nextX.length >= 3) {
+      removedIndex = nextX.shift()!;
+      newBoard[removedIndex] = null;
+    }
+    nextX.push(index);
+  } else {
+    if (nextO.length >= 3) {
+      removedIndex = nextO.shift()!;
+      newBoard[removedIndex] = null;
+    }
+    nextO.push(index);
+  }
+
+  newBoard[index] = player;
+  return { board: newBoard, xQueue: nextX, oQueue: nextO, removedIndex };
+};
+
+const scoreInfinityPosition = (board: Board): number => {
+  let score = 0;
+  for (const combo of WINNING_COMBINATIONS) {
+    const oCount = combo.filter((i) => board[i] === 'O').length;
+    const xCount = combo.filter((i) => board[i] === 'X').length;
+    if (oCount === 2 && xCount === 0) score += 5;
+    if (xCount === 2 && oCount === 0) score -= 5;
+  }
+  if (board[4] === 'O') score += 3;
+  if (board[4] === 'X') score -= 3;
+  return score;
+};
+
+const infinityMinimax = (
+  board: Board,
+  xQueue: number[],
+  oQueue: number[],
+  depth: number,
+  isMaximizing: boolean,
+  alpha: number,
+  beta: number
+): number => {
+  const { winner } = checkWinner(board);
+  if (winner === 'O') return 100 + depth;
+  if (winner === 'X') return -100 - depth;
+  if (depth === 0) return scoreInfinityPosition(board);
+
+  const moves = getAvailableMoves(board);
+  if (isMaximizing) {
+    let best = -Infinity;
+    for (const move of moves) {
+      const next = applyInfinityMove(board, xQueue, oQueue, move, 'O');
+      const val = infinityMinimax(next.board, next.xQueue, next.oQueue, depth - 1, false, alpha, beta);
+      best = Math.max(best, val);
+      alpha = Math.max(alpha, val);
+      if (beta <= alpha) break;
+    }
+    return best;
+  } else {
+    let best = Infinity;
+    for (const move of moves) {
+      const next = applyInfinityMove(board, xQueue, oQueue, move, 'X');
+      const val = infinityMinimax(next.board, next.xQueue, next.oQueue, depth - 1, true, alpha, beta);
+      best = Math.min(best, val);
+      beta = Math.min(beta, val);
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+};
+
+export const getInfinityAIMove = (
+  board: Board,
+  xQueue: number[],
+  oQueue: number[],
+  difficulty: Difficulty
+): number => {
+  const available = getAvailableMoves(board);
+  if (available.length === 0) return -1;
+
+  if (difficulty === 'easy') {
+    return available[Math.floor(Math.random() * available.length)];
+  }
+
+  // Always take an immediate win (accounting for oldest O vanishing)
+  for (const move of available) {
+    const next = applyInfinityMove(board, xQueue, oQueue, move, 'O');
+    if (checkWinner(next.board).winner === 'O') return move;
+  }
+
+  // Always block an immediate X win (accounting for oldest X vanishing)
+  for (const move of available) {
+    const next = applyInfinityMove(board, xQueue, oQueue, move, 'X');
+    if (checkWinner(next.board).winner === 'X') return move;
+  }
+
+  if (difficulty === 'medium') {
+    if (Math.random() < 0.35) {
+      return available[Math.floor(Math.random() * available.length)];
+    }
+    if (board[4] === null) return 4;
+    const corners = [0, 2, 6, 8].filter((i) => board[i] === null);
+    if (corners.length > 0) return corners[Math.floor(Math.random() * corners.length)];
+    return available[Math.floor(Math.random() * available.length)];
+  }
+
+  // Hard: 4-ply Infinity-aware alpha-beta search
+  let bestScore = -Infinity;
+  let bestMove = available[0];
+  for (const move of available) {
+    const next = applyInfinityMove(board, xQueue, oQueue, move, 'O');
+    const score = infinityMinimax(next.board, next.xQueue, next.oQueue, 4, false, -Infinity, Infinity);
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove = move;
+    }
+  }
+  return bestMove;
+};

@@ -10,6 +10,7 @@ import { getGameState } from '@/lib/gameStore';
 import { getOrCreateProfile, type Profile } from '@/lib/socialStore';
 import { toast } from 'sonner';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { isSupabaseConfigured } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 
 interface OnlineLobbyScreenProps {
@@ -49,6 +50,10 @@ const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({ onBack, onRoomCre
   }, [matchmakingChannel]);
 
   const handleCreateRoom = async () => {
+    if (!isSupabaseConfigured) {
+      toast.error('Online play requires Supabase environment variables.');
+      return;
+    }
     setLoading(true);
     const room = await createRoom(playerName, selectedBoardSize);
     setLoading(false);
@@ -62,6 +67,10 @@ const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({ onBack, onRoomCre
   };
 
   const handleJoinRoom = async () => {
+    if (!isSupabaseConfigured) {
+      toast.error('Online play requires Supabase environment variables.');
+      return;
+    }
     if (roomCode.length !== 6) {
       toast.error('Please enter a valid 6-character room code');
       return;
@@ -91,6 +100,10 @@ const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({ onBack, onRoomCre
   };
 
   const handleStartMatchmaking = async () => {
+    if (!isSupabaseConfigured) {
+      toast.error('Online play requires Supabase environment variables.');
+      return;
+    }
     setLoading(true);
     setMode('matchmaking');
 
@@ -164,9 +177,28 @@ const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({ onBack, onRoomCre
           </div>
 
           <div className="flex flex-col gap-4 w-full max-w-xs">
+            {/* Quick Match Board Size Selector */}
+            <div className="grid grid-cols-3 gap-2">
+              {boardSizes.map((bs) => (
+                <button
+                  key={bs.size}
+                  type="button"
+                  onClick={() => setSelectedBoardSize(bs.size)}
+                  className={cn(
+                    "py-2 rounded-xl border text-xs font-orbitron font-bold transition-all",
+                    selectedBoardSize === bs.size
+                      ? "border-primary bg-primary/20 text-primary shadow-[0_0_12px_hsl(var(--primary)/0.3)]"
+                      : "border-border bg-card/50 text-muted-foreground hover:border-primary/40"
+                  )}
+                >
+                  {bs.label}
+                </button>
+              ))}
+            </div>
+
             <NeonButton onClick={handleStartMatchmaking} disabled={loading} className="flex items-center justify-center gap-3">
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Shuffle className="w-5 h-5" />}
-              Quick Match
+              Quick Match ({selectedBoardSize}×{selectedBoardSize})
             </NeonButton>
 
             <div className="flex items-center gap-4 my-2">

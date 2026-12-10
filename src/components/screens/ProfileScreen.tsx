@@ -1,11 +1,22 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { ArrowLeft, Edit2, Check, Gift, Copy, CheckCheck, Flame, Trophy, User, Camera, Settings, Bot, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Edit2, Check, Gift, Copy, CheckCheck, Flame, Trophy, User, Camera, Settings, Bot, MessageCircle, Share2, Target } from 'lucide-react';
 import { motion } from 'framer-motion';
 import CoinDisplay from '../game/CoinDisplay';
 import NeonButton from '../game/NeonButton';
 import GameAssistant from '../game/GameAssistant';
+import PWAInstallButton from '../PWAInstallButton';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
-import type { GameState, GameHistory } from '@/lib/gameStore';
+import {
+  STREAK_REWARDS,
+  canClaimStreakToday,
+  getEffectiveLoginStreak,
+  claimStreakReward,
+  claimDailyMission,
+  redeemReferralCode,
+  type GameState,
+  type GameHistory,
+} from '@/lib/gameStore';
+import { getRankTier } from '@/lib/rankSystem';
 import { ACHIEVEMENTS, getUserAchievements, getRarityColor, getRarityBg, type Achievement } from '@/lib/achievements';
 import { getOrCreateProfile, updateProfile, type Profile } from '@/lib/socialStore';
 import { supabase } from '@/integrations/supabase/client';
@@ -19,6 +30,7 @@ interface ProfileScreenProps {
   onBack: () => void;
   onUpdateName: (name: string) => void;
   onClaimDaily: () => boolean;
+  onRefreshState?: () => void;
   onSettings?: () => void;
 }
 
@@ -27,6 +39,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onUpdateName,
   onClaimDaily,
+  onRefreshState,
   onSettings,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
@@ -39,6 +52,11 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
+  const [redeemInput, setRedeemInput] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const refParam = new URLSearchParams(window.location.search).get('ref');
+    return refParam ? refParam.trim().toUpperCase().slice(0, 10) : '';
+  });
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -119,7 +137,59 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleCopyCode = () => {
     navigator.clipboard.writeText(gameState.referralCode);
     setCopied(true);
+    toast.success('Referral code copied!');
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleShareInvite = async () => {
+    const inviteUrl = `${window.location.origin}/?ref=${encodeURIComponent(gameState.referralCode)}`;
+    const inviteText = `🎮 Play Tic Tac Toe Premium with me! Use my code ${gameState.referralCode} for +20 FREE coins: ${inviteUrl}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Join me in Tic Tac Toe Premium!',
+          text: inviteText,
+          url: inviteUrl,
+        });
+        return;
+      } catch {
+        // User canceled or unsupported
+      }
+    }
+    await navigator.clipboard.writeText(inviteText).catch(() => {});
+    toast.success('Invite link copied! Share it on WhatsApp or Instagram.');
+  };
+
+  const handleRedeemCode = () => {
+    const res = redeemReferralCode(redeemInput);
+    if (res.ok) {
+      toast.success(res.message);
+      setRedeemInput('');
+      onRefreshState?.();
+    } else {
+      toast.error(res.message);
+    }
+  };
+
+  const handleClaimStreak = () => {
+    const claimed = claimStreakReward();
+    if (!claimed) return;
+    if (claimed.bonusUnlocked) {
+      toast.success(`Day 7 Streak! +${claimed.coinsEarned} coins & unlocked ${claimed.bonusUnlocked}!`);
+    } else {
+      toast.success(`Day ${claimed.day} Streak Claimed! +${claimed.coinsEarned} coins`);
+    }
+    onRefreshState?.();
+    // Keep legacy callback synced if parent relies on it
+    onClaimDaily();
+  };
+
+  const handleClaimMission = (missionId: string) => {
+    const res = claimDailyMission(missionId);
+    if (res) {
+      toast.success(`Mission complete! +${res.reward} coins claimed!`);
+      onRefreshState?.();
+    }
   };
 
   const handleCopyPlayerId = () => {
@@ -137,12 +207,15 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (history.result === 'win') {
       return { text: 'You Win', emoji: '🎉🏆', color: 'text-neon-cyan' };
     }
-    const opponentEmoji = history.opponent === 'computer' ? '🤖' : '🧑';
-    const opponentName = history.opponent === 'computer' ? 'Computer' : 'Friend';
+    const opponentEmoji = history.opponent === 'computer' || history.opponent === 'infinity' ? '🤖' : '🧑';
+    const opponentName = history.opponent === 'computer' ? 'Computer' : history.opponent === 'infinity' ? 'Infinity' : 'Friend';
     return { text: `${opponentName} Wins`, emoji: `${opponentEmoji}🏆`, color: 'text-neon-pink' };
   };
   
-  const canClaimDaily = gameState.lastDailyBonus !== new Date().toDateString();
+  const canClaimDaily = canClaimStreakToday(gameState);
+  const currentStreakDay = getEffectiveLoginStreak(gameState);
+  const nextClaimDay = currentStreakDay >= 7 ? 1 : currentStreakDay + 1;
+  const playerTier = getRankTier(gameState.rankPoints);
 
   const achievementsByRarity = {
     legendary: ACHIEVEMENTS.filter(a => a.rarity === 'legendary'),
@@ -250,7 +323,11 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   )}
                 </button>
               )}
-              <p className="text-muted-foreground text-sm mt-1">Premium Player</p>
+              <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                <span className={`inline-flex items-center gap-1 text-xs font-orbitron px-2.5 py-0.5 rounded-full border ${playerTier.badgeClass}`}>
+                  {playerTier.icon} {playerTier.name} • {gameState.rankPoints} RP
+                </span>
+              </div>
             </div>
           </div>
 
@@ -405,20 +482,25 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <MessageCircle className="w-6 h-6 text-secondary" />
             <span className="font-orbitron font-bold text-foreground">Messages</span>
           </motion.button>
+          <PWAInstallButton compact />
         </div>
 
-        {/* Daily Bonus */}
-        <div className="glass-card p-6 rounded-2xl neon-border-pink scale-in">
-          <div className="flex items-center justify-between">
+        {/* 7-Day Login Streak Calendar */}
+        <div className="glass-card p-6 rounded-2xl neon-border-pink scale-in space-y-4">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <Gift className="w-8 h-8 text-secondary" />
+              <Gift className="w-8 h-8 text-secondary shrink-0" />
               <div>
-                <h3 className="font-orbitron font-bold">Daily Bonus</h3>
-                <p className="text-sm text-muted-foreground">Claim +5 coins daily!</p>
+                <h3 className="font-orbitron font-bold">7-Day Login Streak</h3>
+                <p className="text-xs text-muted-foreground">
+                  {canClaimDaily
+                    ? `Day ${nextClaimDay} ready (+${STREAK_REWARDS[nextClaimDay - 1]} coins)`
+                    : `Day ${currentStreakDay} claimed! Come back tomorrow`}
+                </p>
               </div>
             </div>
             <NeonButton
-              onClick={() => onClaimDaily()}
+              onClick={handleClaimStreak}
               disabled={!canClaimDaily}
               variant={canClaimDaily ? "secondary" : "ghost"}
               size="sm"
@@ -426,59 +508,164 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {canClaimDaily ? 'Claim' : 'Claimed'}
             </NeonButton>
           </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {STREAK_REWARDS.map((reward, idx) => {
+              const dayNum = idx + 1;
+              const isCompleted = dayNum <= currentStreakDay;
+              const isTodayTarget = canClaimDaily && dayNum === nextClaimDay;
+              return (
+                <div
+                  key={dayNum}
+                  className={`rounded-xl p-2 text-center border transition-all ${
+                    isCompleted
+                      ? 'bg-primary/20 border-primary text-primary'
+                      : isTodayTarget
+                        ? 'bg-secondary/20 border-secondary text-secondary shadow-[0_0_12px_hsl(var(--secondary)/0.35)]'
+                        : 'bg-muted/30 border-border text-muted-foreground'
+                  }`}
+                >
+                  <p className="text-[10px] font-orbitron">D{dayNum}</p>
+                  <p className="text-xs font-bold mt-0.5">{dayNum === 7 ? '🎁' : `+${reward}`}</p>
+                  {isCompleted && <p className="text-[9px] text-green-400">✓</p>}
+                </div>
+              );
+            })}
+          </div>
         </div>
         
-        {/* Tasks */}
-        <div className="glass-card p-6 rounded-2xl scale-in">
-          <h3 className="font-orbitron text-lg font-bold mb-4 neon-text-cyan">Tasks</h3>
-          <div className="space-y-3">
-            {gameState.tasks.map((task) => (
-              <div 
-                key={task.id}
-                className={`bg-muted/30 rounded-xl p-4 flex items-center justify-between ${task.completed ? 'opacity-60' : ''}`}
-              >
-                <div>
-                  <p className="font-semibold">{task.name}</p>
-                  <p className="text-sm text-muted-foreground">{task.description}</p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <div className="h-2 flex-1 max-w-[100px] bg-muted rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-primary transition-all duration-300"
-                        style={{ width: `${Math.min((task.current / task.target) * 100, 100)}%` }}
-                      />
+        {/* Daily Missions & Milestone Tasks */}
+        <div className="glass-card p-6 rounded-2xl scale-in space-y-5">
+          <div>
+            <h3 className="font-orbitron text-lg font-bold mb-3 neon-text-pink flex items-center gap-2">
+              <Target className="w-5 h-5 text-secondary" />
+              Daily Missions
+            </h3>
+            <div className="space-y-3">
+              {gameState.dailyMissions.map((mission) => {
+                const readyToClaim = !mission.claimed && mission.current >= mission.target;
+                return (
+                  <div
+                    key={mission.id}
+                    className={`bg-muted/30 rounded-xl p-4 flex items-center justify-between gap-3 ${mission.claimed ? 'opacity-60' : ''}`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-sm">{mission.title}</p>
+                      <p className="text-xs text-muted-foreground">{mission.description}</p>
+                      <div className="flex items-center gap-2 mt-1.5">
+                        <div className="h-2 flex-1 max-w-[120px] bg-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-secondary transition-all duration-300"
+                            style={{ width: `${Math.min((mission.current / mission.target) * 100, 100)}%` }}
+                          />
+                        </div>
+                        <span className="text-xs text-muted-foreground">{mission.current}/{mission.target}</span>
+                      </div>
                     </div>
-                    <span className="text-xs text-muted-foreground">{task.current}/{task.target}</span>
+                    <div className="text-right shrink-0">
+                      {readyToClaim ? (
+                        <NeonButton onClick={() => handleClaimMission(mission.id)} variant="primary" size="sm">
+                          +{mission.reward} 🪙
+                        </NeonButton>
+                      ) : (
+                        <>
+                          <span className="text-accent font-orbitron font-bold text-sm">+{mission.reward} 🪙</span>
+                          {mission.claimed && <p className="text-xs text-green-400">✓ Claimed</p>}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-border/50">
+            <h3 className="font-orbitron text-lg font-bold mb-3 neon-text-cyan">Milestone Tasks</h3>
+            <div className="space-y-3">
+              {gameState.tasks.map((task) => (
+                <div 
+                  key={task.id}
+                  className={`bg-muted/30 rounded-xl p-4 flex items-center justify-between ${task.completed ? 'opacity-60' : ''}`}
+                >
+                  <div>
+                    <p className="font-semibold">{task.name}</p>
+                    <p className="text-sm text-muted-foreground">{task.description}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <div className="h-2 flex-1 max-w-[100px] bg-muted rounded-full overflow-hidden">
+                        <div 
+                          className="h-full bg-primary transition-all duration-300"
+                          style={{ width: `${Math.min((task.current / task.target) * 100, 100)}%` }}
+                        />
+                      </div>
+                      <span className="text-xs text-muted-foreground">{task.current}/{task.target}</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-accent font-orbitron font-bold">+{task.reward} 🪙</span>
+                    {task.completed && <p className="text-xs text-green-400">✓ Done</p>}
                   </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-accent font-orbitron font-bold">+{task.reward} 🪙</span>
-                  {task.completed && <p className="text-xs text-green-400">✓ Done</p>}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
         
         {/* Refer & Earn */}
-        <div className="glass-card p-6 rounded-2xl neon-border-cyan scale-in">
-          <h3 className="font-orbitron text-lg font-bold mb-4 neon-text-pink">Refer & Earn</h3>
-          <p className="text-muted-foreground mb-4">Share your code and earn 20 coins per referral!</p>
+        <div className="glass-card p-6 rounded-2xl neon-border-cyan scale-in space-y-4">
+          <div>
+            <h3 className="font-orbitron text-lg font-bold mb-1 neon-text-pink">Refer &amp; Earn</h3>
+            <p className="text-sm text-muted-foreground">Share your invite link — friends get +20 FREE coins!</p>
+          </div>
           
-          <div className="flex items-center gap-3 mb-4">
-            <div className="flex-1 bg-muted rounded-xl p-3 font-orbitron text-center text-lg tracking-widest">
+          <div className="flex items-center gap-2">
+            <div className="flex-1 bg-muted rounded-xl p-3 font-orbitron text-center text-base sm:text-lg tracking-widest">
               {gameState.referralCode}
             </div>
             <button
               onClick={handleCopyCode}
               className="glass-card p-3 rounded-xl hover:scale-110 transition-transform duration-200"
+              title="Copy Code"
             >
-              {copied ? <CheckCheck className="w-6 h-6 text-green-400" /> : <Copy className="w-6 h-6 text-primary" />}
+              {copied ? <CheckCheck className="w-5 h-5 text-green-400" /> : <Copy className="w-5 h-5 text-primary" />}
+            </button>
+            <button
+              onClick={handleShareInvite}
+              className="glass-card p-3 rounded-xl hover:scale-110 transition-transform duration-200 neon-border-pink"
+              title="Share Invite Link"
+            >
+              <Share2 className="w-5 h-5 text-secondary" />
             </button>
           </div>
+
+          {!gameState.redeemedReferralCode ? (
+            <div className="pt-2 border-t border-border/50 space-y-2">
+              <p className="text-xs text-muted-foreground">Have a friend&apos;s referral code?</p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={redeemInput}
+                  onChange={(e) => setRedeemInput(e.target.value.toUpperCase().slice(0, 10))}
+                  placeholder="TTT-XXXXXX"
+                  className="flex-1 bg-muted/60 border border-border rounded-xl px-3 py-2 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <NeonButton
+                  onClick={handleRedeemCode}
+                  disabled={redeemInput.trim().length < 6}
+                  variant="primary"
+                  size="sm"
+                >
+                  Redeem
+                </NeonButton>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-green-400">✓ Friend code redeemed ({gameState.redeemedReferralCode})</p>
+          )}
           
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">Referrals: {gameState.referralCount}</p>
-            <span className="text-xs text-primary font-orbitron">Copy &amp; Share</span>
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Referrals: {gameState.referralCount}</span>
+            <span className="text-primary font-orbitron">Share &amp; Play Together</span>
           </div>
         </div>
         

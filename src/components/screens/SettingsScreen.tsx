@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Volume2, VolumeX, Music } from 'lucide-react';
 import CoinDisplay from '../game/CoinDisplay';
+import CloudAccountCard from '../game/CloudAccountCard';
+import PWAInstallButton from '../PWAInstallButton';
 import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { soundSystem } from '@/lib/soundSystem';
@@ -57,20 +59,14 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Content */}
       <div className="flex-1 overflow-auto px-4 py-6 space-y-6">
-        {/* Account Status */}
-        <div className="glass-card p-6 rounded-2xl neon-border-cyan scale-in">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center text-2xl">
-              {gameState.selectedAvatar || '👤'}
-            </div>
-            <div className="flex-1">
-              <h2 className="font-orbitron text-xl font-bold text-foreground">{gameState.userName}</h2>
-              <p className="text-sm text-muted-foreground">
-                <span className="text-green-400">● Player Ready</span>
-              </p>
-            </div>
-          </div>
-        </div>
+        {/* Cloud Save & Account Status */}
+        <CloudAccountCard
+          userName={gameState.userName}
+          selectedAvatar={gameState.selectedAvatar}
+        />
+
+        {/* Install Mobile App (PWA) */}
+        <PWAInstallButton />
 
         {/* Audio & Music Preferences */}
         <div className="glass-card p-6 rounded-2xl scale-in space-y-5">
@@ -164,7 +160,7 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({
         {/* App Info */}
         <div className="text-center py-4">
           <p className="text-xs text-muted-foreground">Tic Tac Toe Premium</p>
-          <p className="text-xs text-muted-foreground">Version 1.0.0</p>
+          <p className="text-xs text-muted-foreground">Version 1.1.0</p>
         </div>
       </div>
     </div>

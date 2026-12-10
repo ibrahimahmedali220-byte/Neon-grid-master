@@ -6,6 +6,7 @@ import PuzzleLeaderboardScreen from './PuzzleLeaderboardScreen';
 import DailyChallengeScreen from './DailyChallengeScreen';
 import AdminPanelScreen from './AdminPanelScreen';
 import { getCurrentPuzzleLevel } from '@/lib/puzzleStore';
+import { recordPuzzleSolveForMissions } from '@/lib/gameStore';
 import { soundSystem } from '@/lib/soundSystem';
 import confetti from 'canvas-confetti';
 
@@ -40,6 +41,8 @@ const BrainMasterController: React.FC<BrainMasterControllerProps> = ({
   };
 
   const handleGameComplete = async (coinsEarned: number, streakMilestone: boolean) => {
+    recordPuzzleSolveForMissions();
+
     if (streakMilestone) {
       confetti({
         particleCount: 100,

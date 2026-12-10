@@ -24,9 +24,20 @@ import { getOrCreateProfile, getProfileByUserId, type Profile } from '@/lib/soci
 import { generateWinningCombinations } from '@/lib/gameAI';
 import type { Board, Player } from '@/lib/gameAI';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { voiceChat } from '@/lib/voiceChat';
 import VideoCallOverlay from '../game/VideoCallOverlay';
+
+const REACTION_EMOJIS = ['🔥', '👏', '😂', '😱', '💪', '🎯'];
+
+interface FloatingReaction {
+  id: string;
+  emoji: string;
+  senderName: string;
+  fromMe: boolean;
+  offsetX: number;
+}
 
 interface OnlineGameScreenProps {
   initialMatch: GameMatch;
@@ -61,8 +72,11 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
   const [videoOn, setVideoOn] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const waitingRef = useRef(waiting);
   const betChargedRef = useRef(false);
+  const reactionChannelRef = useRef<RealtimeChannel | null>(null);
+  const lastReactionAtRef = useRef(0);
 
   useEffect(() => {
     waitingRef.current = waiting;
@@ -197,6 +211,60 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
     };
   }, [match.room_code, mySymbol]);
 
+  const pushFloatingReaction = useCallback((emoji: string, senderName: string, fromMe: boolean) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const offsetX = Math.floor(Math.random() * 140) - 70;
+    setReactions((prev) => [...prev.slice(-6), { id, emoji, senderName, fromMe, offsetX }]);
+    window.setTimeout(() => {
+      setReactions((prev) => prev.filter((r) => r.id !== id));
+    }, 1800);
+  }, []);
+
+  // Subscribe to real-time reaction emoji broadcasts
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    const reactionChannel = supabase.channel(`reactions-${match.room_code}`, {
+      config: { broadcast: { self: false } },
+    });
+
+    reactionChannel
+      .on('broadcast', { event: 'reaction' }, ({ payload }) => {
+        if (!payload || typeof payload.emoji !== 'string') return;
+        const sender = typeof payload.senderName === 'string' ? payload.senderName : 'Opponent';
+        pushFloatingReaction(payload.emoji, sender, false);
+        soundSystem.playClick();
+      })
+      .subscribe();
+
+    reactionChannelRef.current = reactionChannel;
+
+    return () => {
+      supabase.removeChannel(reactionChannel);
+      reactionChannelRef.current = null;
+    };
+  }, [match.room_code, pushFloatingReaction]);
+
+  const handleSendReaction = useCallback((emoji: string) => {
+    const now = Date.now();
+    if (now - lastReactionAtRef.current < 500) return;
+    lastReactionAtRef.current = now;
+
+    soundSystem.playClick();
+    pushFloatingReaction(emoji, myName || 'You', true);
+
+    if (reactionChannelRef.current) {
+      reactionChannelRef.current.send({
+        type: 'broadcast',
+        event: 'reaction',
+        payload: {
+          emoji,
+          senderName: myName || 'Player',
+        },
+      });
+    }
+  }, [myName, pushFloatingReaction]);
+
   // Handle game end
   useEffect(() => {
     if (match.winner && !showResult && !resultHandled) {
@@ -250,7 +318,10 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
   const handleRematch = async () => {
     setShowResult(false);
     setResultHandled(false);
-    await resetGame(match.room_code);
+    const ok = await resetGame(match.room_code);
+    if (ok) {
+      toast.success('Rematch started!');
+    }
   };
 
   const handleToggleMic = async () => {
@@ -283,6 +354,10 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
     voiceChat.destroy();
     if (channel) {
       unsubscribeFromRoom(channel);
+    }
+    if (reactionChannelRef.current) {
+      supabase.removeChannel(reactionChannelRef.current);
+      reactionChannelRef.current = null;
     }
     if (isHost && match.status === 'waiting') {
       await leaveRoom(match.room_code);
@@ -469,7 +544,30 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
       {/* Game Board */}
       {!waiting && !showVS && (
         <>
-          <div className="flex-1 flex flex-col items-center justify-center p-6">
+          <div className="relative flex-1 flex flex-col items-center justify-center p-6">
+            {/* Floating Live Reactions */}
+            <div className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center z-20">
+              <AnimatePresence>
+                {reactions.map((r) => (
+                  <motion.div
+                    key={r.id}
+                    initial={{ opacity: 0, y: 40, x: r.offsetX, scale: 0.6 }}
+                    animate={{ opacity: 1, y: -90, x: r.offsetX, scale: 1.25 }}
+                    exit={{ opacity: 0, y: -140, scale: 0.9 }}
+                    transition={{ duration: 1.4, ease: 'easeOut' }}
+                    className="absolute flex flex-col items-center"
+                  >
+                    <span className="text-4xl drop-shadow-[0_0_12px_rgba(0,255,255,0.6)]">
+                      {r.emoji}
+                    </span>
+                    <span className="text-[10px] font-orbitron px-1.5 py-0.5 rounded bg-background/80 border border-primary/40 text-foreground mt-0.5">
+                      {r.fromMe ? 'You' : r.senderName}
+                    </span>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+
             <motion.p
               className="text-lg font-bold mb-6"
               animate={{ opacity: [0.5, 1, 0.5] }}
@@ -494,8 +592,24 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
             />
           </div>
 
-          {/* Controls */}
-          <div className="flex justify-center gap-4 p-6">
+          {/* Live Reaction Bar & Controls */}
+          <div className="flex flex-col items-center gap-3 px-6 pb-6 pt-2">
+            <div className="flex items-center gap-2 glass-card px-3 py-1.5 rounded-full border border-border/80">
+              {REACTION_EMOJIS.map((emoji) => (
+                <motion.button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleSendReaction(emoji)}
+                  whileHover={{ scale: 1.2 }}
+                  whileTap={{ scale: 0.85 }}
+                  className="text-xl leading-none p-1 rounded-full hover:bg-primary/15 transition-colors"
+                  aria-label={`Send ${emoji} reaction`}
+                >
+                  {emoji}
+                </motion.button>
+              ))}
+            </div>
+
             <NeonButton
               onClick={handleLeave}
               variant="secondary"
@@ -532,6 +646,7 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
           <ResultPopup
             result={getResultType()}
             opponent="online"
+            modeLabel="Online Battle"
             winner={match.winner === 'draw' ? undefined : (match.winner === mySymbol ? 'X' : 'O')}
             onNewGame={handleRematch}
             onHome={handleLeave}
