@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { RealtimeChannel } from "@supabase/supabase-js";
 import { generateWinningCombinations } from "@/lib/gameAI";
+import { generateSecureRoomCode, sanitizeTextInput } from "@/lib/resilience";
 
 export interface GameMatch {
   id: string;
@@ -23,14 +24,9 @@ export const getAuthUserId = async (): Promise<string | null> => {
   return user?.id || null;
 };
 
-// Generate a random 6-character room code
+// Generate a cryptographically random 6-character room code
 export const generateRoomCode = (): string => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
+  return generateSecureRoomCode(6);
 };
 
 // Derive board size and win length from board array length
@@ -57,15 +53,17 @@ export const createRoom = async (playerName: string, boardSize: number = 3): Pro
     return null;
   }
   
+  const safeBoardSize = [3, 4, 5].includes(boardSize) ? boardSize : 3;
+  const safePlayerName = sanitizeTextInput(playerName, 40) || 'Player';
   const roomCode = generateRoomCode();
-  const board = createEmptyOnlineBoard(boardSize);
+  const board = createEmptyOnlineBoard(safeBoardSize);
   
   const { data, error } = await supabase
     .from('game_matches')
     .insert({
       room_code: roomCode,
       player_x_id: userId,
-      player_x_name: playerName,
+      player_x_name: safePlayerName,
       board: board,
       status: 'waiting'
     })
@@ -87,32 +85,45 @@ export const joinRoom = async (roomCode: string, playerName: string): Promise<Ga
     console.error('User must be authenticated to join a room');
     return null;
   }
+
+  const normalizedCode = roomCode.trim().toUpperCase();
+  if (normalizedCode.length !== 6) {
+    return null;
+  }
   
   const { data: existingRoom, error: fetchError } = await supabase
     .from('game_matches')
     .select('*')
-    .eq('room_code', roomCode.toUpperCase())
-    .single();
+    .eq('room_code', normalizedCode)
+    .maybeSingle();
 
   if (fetchError || !existingRoom) {
     console.error('Room not found:', fetchError);
     return null;
   }
 
-  if (existingRoom.status !== 'waiting') {
+  if (existingRoom.status !== 'waiting' || existingRoom.player_o_id) {
     console.error('Room is not available');
     return null;
   }
+
+  if (existingRoom.player_x_id === userId) {
+    console.error('Cannot join your own room');
+    return null;
+  }
+
+  const safePlayerName = sanitizeTextInput(playerName, 40) || 'Player';
 
   const { data, error } = await supabase
     .from('game_matches')
     .update({
       player_o_id: userId,
-      player_o_name: playerName,
+      player_o_name: safePlayerName,
       status: 'playing'
     })
-    .eq('room_code', roomCode.toUpperCase())
+    .eq('room_code', normalizedCode)
     .eq('status', 'waiting')
+    .is('player_o_id', null)
     .select()
     .single();
 
@@ -126,13 +137,14 @@ export const joinRoom = async (roomCode: string, playerName: string): Promise<Ga
 
 // Get a room by code
 export const getRoom = async (roomCode: string): Promise<GameMatch | null> => {
+  const normalizedCode = roomCode.trim().toUpperCase();
   const { data, error } = await supabase
     .from('game_matches')
     .select('*')
-    .eq('room_code', roomCode)
-    .single();
+    .eq('room_code', normalizedCode)
+    .maybeSingle();
 
-  if (error) {
+  if (error || !data) {
     console.error('Error fetching room:', error);
     return null;
   }
@@ -195,8 +207,12 @@ export const makeMove = async (roomCode: string, index: number, player: string):
     return false;
   }
 
+  if (room.status !== 'playing' || room.current_turn !== player) {
+    return false;
+  }
+
   const newBoard = [...(room.board as string[])];
-  if (newBoard[index] !== '') {
+  if (index < 0 || index >= newBoard.length || newBoard[index] !== '') {
     return false;
   }
 
@@ -206,7 +222,7 @@ export const makeMove = async (roomCode: string, index: number, player: string):
   const winner = checkWinnerOnline(newBoard);
   const isDraw = !winner && newBoard.every(cell => cell !== '');
 
-  const { error } = await supabase
+  const { data: updatedRows, error } = await supabase
     .from('game_matches')
     .update({
       board: newBoard,
@@ -214,10 +230,13 @@ export const makeMove = async (roomCode: string, index: number, player: string):
       winner: winner || (isDraw ? 'draw' : null),
       status: winner || isDraw ? 'finished' : 'playing'
     })
-    .eq('room_code', roomCode);
+    .eq('room_code', roomCode)
+    .eq('status', 'playing')
+    .eq('current_turn', player)
+    .select('id');
 
-  if (error) {
-    console.error('Error making move:', error);
+  if (error || !updatedRows || updatedRows.length === 0) {
+    if (error) console.error('Error making move:', error);
     return false;
   }
 

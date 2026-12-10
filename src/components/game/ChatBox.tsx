@@ -27,10 +27,19 @@ const ChatBox: React.FC<ChatBoxProps> = ({ roomCode, playerName }) => {
   const [currentPlayerId, setCurrentPlayerId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isOpenRef = useRef(isOpen);
+  const currentPlayerIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
   // Get current player ID on mount
   useEffect(() => {
-    getAuthUserId().then(setCurrentPlayerId);
+    getAuthUserId().then((id) => {
+      setCurrentPlayerId(id);
+      currentPlayerIdRef.current = id;
+    });
   }, []);
 
   // Fetch existing messages
@@ -63,10 +72,10 @@ const ChatBox: React.FC<ChatBoxProps> = ({ roomCode, playerName }) => {
         },
         (payload) => {
           const newMsg = payload.new as ChatMessage;
-          setMessages((prev) => [...prev, newMsg]);
+          setMessages((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
           
           // Play sound and update unread if chat is closed
-          if (!isOpen && newMsg.player_id !== currentPlayerId) {
+          if (!isOpenRef.current && newMsg.player_id !== currentPlayerIdRef.current) {
             soundSystem.playClick();
             setUnreadCount((prev) => prev + 1);
           }
@@ -77,7 +86,7 @@ const ChatBox: React.FC<ChatBoxProps> = ({ roomCode, playerName }) => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [roomCode, isOpen]);
+  }, [roomCode]);
 
   // Scroll to bottom when new messages arrive
   useEffect(() => {

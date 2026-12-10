@@ -1,7 +1,10 @@
-import React from 'react';
-import { ArrowLeft } from 'lucide-react';
-import NeonButton from '../game/NeonButton';
+import React, { useState } from 'react';
+import { ArrowLeft, Volume2, VolumeX, Music } from 'lucide-react';
 import CoinDisplay from '../game/CoinDisplay';
+import { Switch } from '@/components/ui/switch';
+import { Slider } from '@/components/ui/slider';
+import { soundSystem } from '@/lib/soundSystem';
+import { backgroundMusic, MUSIC_TRACKS } from '@/lib/backgroundMusic';
 import type { GameState } from '@/lib/gameStore';
 
 interface SettingsScreenProps {
@@ -13,6 +16,33 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({
   gameState,
   onBack,
 }) => {
+  const [sfxEnabled, setSfxEnabled] = useState(!soundSystem.getMuted());
+  const [musicEnabled, setMusicEnabled] = useState(!backgroundMusic.getMuted());
+  const [musicVolume, setMusicVolume] = useState(Math.round(backgroundMusic.getVolume() * 100));
+  const [currentTrack, setCurrentTrack] = useState(backgroundMusic.getCurrentTrack().id);
+
+  const handleToggleSfx = (checked: boolean) => {
+    soundSystem.setMuted(!checked);
+    setSfxEnabled(checked);
+    if (checked) soundSystem.playClick();
+  };
+
+  const handleToggleMusic = (checked: boolean) => {
+    backgroundMusic.setMuted(!checked);
+    setMusicEnabled(checked);
+  };
+
+  const handleVolumeChange = (values: number[]) => {
+    const vol = values[0] ?? 50;
+    setMusicVolume(vol);
+    backgroundMusic.setVolume(vol / 100);
+  };
+
+  const handleSelectTrack = async (trackId: string) => {
+    setCurrentTrack(trackId);
+    await backgroundMusic.setTrack(trackId);
+  };
+
   return (
     <div className="min-h-screen flex flex-col grid-lines">
       {/* Header */}
@@ -38,6 +68,72 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <p className="text-sm text-muted-foreground">
                 <span className="text-green-400">● Player Ready</span>
               </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Audio & Music Preferences */}
+        <div className="glass-card p-6 rounded-2xl scale-in space-y-5">
+          <h3 className="font-orbitron text-lg font-bold neon-text-cyan">Sound &amp; Music</h3>
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              {sfxEnabled ? (
+                <Volume2 className="w-5 h-5 text-primary" />
+              ) : (
+                <VolumeX className="w-5 h-5 text-muted-foreground" />
+              )}
+              <div>
+                <p className="font-medium text-foreground">Sound Effects</p>
+                <p className="text-xs text-muted-foreground">Move, win &amp; button sounds</p>
+              </div>
+            </div>
+            <Switch checked={sfxEnabled} onCheckedChange={handleToggleSfx} />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Music className={`w-5 h-5 ${musicEnabled ? 'text-secondary' : 'text-muted-foreground'}`} />
+              <div>
+                <p className="font-medium text-foreground">Background Music</p>
+                <p className="text-xs text-muted-foreground">Ambient looping soundtrack</p>
+              </div>
+            </div>
+            <Switch checked={musicEnabled} onCheckedChange={handleToggleMusic} />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Music Volume</span>
+              <span className="font-orbitron text-foreground">{musicVolume}%</span>
+            </div>
+            <Slider
+              value={[musicVolume]}
+              min={0}
+              max={100}
+              step={5}
+              onValueChange={handleVolumeChange}
+              disabled={!musicEnabled}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">Music Track</p>
+            <div className="grid grid-cols-2 gap-2">
+              {MUSIC_TRACKS.map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => handleSelectTrack(track.id)}
+                  className={`p-2.5 rounded-xl text-left text-xs font-medium border transition-colors ${
+                    currentTrack === track.id
+                      ? 'bg-primary/20 border-primary text-primary'
+                      : 'bg-muted/30 border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {track.name}
+                </button>
+              ))}
             </div>
           </div>
         </div>

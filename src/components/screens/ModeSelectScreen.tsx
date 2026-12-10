@@ -1,8 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import NeonButton from '../game/NeonButton';
 import LevelDisplay from '../game/LevelDisplay';
-import WalletDisplay from '../game/WalletDisplay';
 import { ArrowLeft, Star } from 'lucide-react';
 
 export type GameMode = 'computer' | 'friend' | 'online';
@@ -42,15 +40,6 @@ const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({ onSelectMode, onBac
           Select Mode
         </h2>
         <p className="text-muted-foreground mb-8 slide-up">Choose how you want to play</p>
-
-        {/* Full Level Display */}
-        <motion.div 
-          className="w-full max-w-md mb-8"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <LevelDisplay />
-        </motion.div>
         
         <div className="flex flex-col gap-6 w-full max-w-md">
           {modes.map((mode, index) => (

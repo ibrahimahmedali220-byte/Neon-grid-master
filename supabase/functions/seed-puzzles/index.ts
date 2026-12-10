@@ -1,11 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getCorsHeaders, logStructured, timingSafeEqual } from '../_shared/security.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
-// Sample puzzles to seed - first 100
+// Sample puzzles to seed - first 30
 const SEED_PUZZLES = [
   { level: 1, category: 'logic', question: "I speak without a mouth and hear without ears. I have no body, but I come alive with wind. What am I?", options: ['Echo', 'Ghost', 'Wind', 'Shadow'], answer: 'Echo', hint1: 'It repeats sounds', hint2: 'Found in mountains', hint3: 'Bounces back', difficulty: 'easy', timer_seconds: null, coins_reward: 10 },
   { level: 2, category: 'math', question: "If you have 3 apples and take away 2, how many apples do YOU have?", options: ['1', '2', '3', '0'], answer: '2', hint1: 'Read carefully', hint2: 'You TOOK them', hint3: 'You have what you took', difficulty: 'easy', timer_seconds: null, coins_reward: 10 },
@@ -40,6 +36,9 @@ const SEED_PUZZLES = [
 ];
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
+  const requestId = crypto.randomUUID();
+
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -48,7 +47,17 @@ Deno.serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    
+    const authHeader = req.headers.get('Authorization') || '';
+    const expected = `Bearer ${supabaseServiceKey}`;
+
+    if (!supabaseServiceKey || !timingSafeEqual(authHeader, expected)) {
+      logStructured('warn', 'seed_puzzles_unauthorized', { requestId });
+      return new Response(
+        JSON.stringify({ success: false, error: 'Unauthorized' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     // Check if puzzles already exist
@@ -73,11 +82,11 @@ Deno.serve(async (req) => {
       .select();
 
     if (error) {
-      console.error('Error seeding puzzles:', error);
+      logStructured('error', 'seed_puzzles_insert_failed', { requestId, code: error.code });
       throw error;
     }
 
-    console.log(`Successfully seeded ${data.length} puzzles`);
+    logStructured('info', 'seed_puzzles_completed', { requestId, count: data.length });
 
     return new Response(
       JSON.stringify({ 
@@ -89,9 +98,12 @@ Deno.serve(async (req) => {
     );
 
   } catch (error) {
-    console.error('Error in seed-puzzles:', error);
+    logStructured('error', 'seed_puzzles_error', {
+      requestId,
+      message: error instanceof Error ? error.message : 'Unknown error',
+    });
     return new Response(
-      JSON.stringify({ success: false, error: (error as Error).message }),
+      JSON.stringify({ success: false, error: 'Failed to seed puzzles' }),
       { 
         status: 500, 
         headers: { ...corsHeaders, 'Content-Type': 'application/json' } 

@@ -321,6 +321,13 @@ export const spendCoins = (amount: number): GameState | null => {
   return state;
 };
 
+export const syncCoinsFromCloud = (cloudCoins: number): GameState => {
+  const state = getGameState();
+  state.coins = Math.max(0, cloudCoins);
+  saveGameState(state);
+  return state;
+};
+
 export const addGameResult = (result: 'win' | 'loss' | 'draw', opponent: 'computer' | 'friend' | 'online', difficulty?: 'easy' | 'medium' | 'hard'): GameState => {
   const state = getGameState();
   
@@ -380,39 +387,22 @@ export const addGameResult = (result: 'win' | 'loss' | 'draw', opponent: 'comput
   return state;
 };
 
-// Generate mock leaderboard with current user
+// Fallback leaderboard entry for current user when offline
 export const getLeaderboard = (): LeaderboardEntry[] => {
   const state = getGameState();
-  
-  // Mock players for the leaderboard
-  const mockPlayers: LeaderboardEntry[] = [
-    { id: '1', name: 'ProGamer99', winStreak: 15, totalWins: 87 },
-    { id: '2', name: 'XMaster', winStreak: 12, totalWins: 64 },
-    { id: '3', name: 'TicTacChamp', winStreak: 10, totalWins: 52 },
-    { id: '4', name: 'NeonQueen', winStreak: 8, totalWins: 45 },
-    { id: '5', name: 'GridLord', winStreak: 7, totalWins: 38 },
-    { id: '6', name: 'CyberKnight', winStreak: 6, totalWins: 31 },
-    { id: '7', name: 'PixelWar', winStreak: 5, totalWins: 28 },
-    { id: '8', name: 'NightHawk', winStreak: 4, totalWins: 22 },
-    { id: '9', name: 'StarPlayer', winStreak: 3, totalWins: 18 },
-    { id: '10', name: 'RetroGamer', winStreak: 2, totalWins: 12 },
+  if (state.totalGames === 0 && state.totalWins === 0) {
+    return [];
+  }
+
+  return [
+    {
+      id: 'current',
+      name: state.userName,
+      winStreak: state.bestWinStreak,
+      totalWins: state.totalWins,
+      isCurrentUser: true,
+    },
   ];
-  
-  // Add current user to the leaderboard
-  const currentUser: LeaderboardEntry = {
-    id: 'current',
-    name: state.userName,
-    winStreak: state.bestWinStreak,
-    totalWins: state.totalWins,
-    isCurrentUser: true,
-  };
-  
-  // Combine and sort by best win streak
-  const allPlayers = [...mockPlayers, currentUser];
-  allPlayers.sort((a, b) => b.winStreak - a.winStreak || b.totalWins - a.totalWins);
-  
-  // Return top 10
-  return allPlayers.slice(0, 10);
 };
 
 export const purchaseItem = (itemId: string): GameState | null => {

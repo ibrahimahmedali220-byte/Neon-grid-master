@@ -2,7 +2,6 @@ import React, { useState, useCallback, useEffect, lazy, Suspense } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import LoadingScreen from '@/components/screens/LoadingScreen';
 import HomeScreen from '@/components/screens/HomeScreen';
-import GameAssistant from '@/components/game/GameAssistant';
 import AchievementPopup from '@/components/game/AchievementPopup';
 import LevelUpPopup from '@/components/game/LevelUpPopup';
 
@@ -20,7 +19,6 @@ const SettingsScreen = lazy(() => import('@/components/screens/SettingsScreen'))
 const ChallengeGameScreen = lazy(() => import('@/components/screens/ChallengeGameScreen'));
 const BoardSizeScreen = lazy(() => import('@/components/screens/BoardSizeScreen'));
 const ChallengeBoard = lazy(() => import('@/components/game/ChallengeBoard'));
-const SocialMessagingHub = lazy(() => import('@/components/social/SocialMessagingHub'));
 const BrainMasterController = lazy(() => import('@/components/brain/BrainMasterController'));
 
 import { type GameMode } from '@/components/screens/ModeSelectScreen';
@@ -32,13 +30,15 @@ import {
   selectItem,
   updateUserName,
   claimDailyBonus,
-  simulateReferral,
   updateSessionWins,
   resetSessionWins,
   getLeaderboard,
+  syncCoinsFromCloud,
   type GameState,
+  type LeaderboardEntry,
 } from '@/lib/gameStore';
-import { recordGameResult, getUserProgress, type ChallengeMatch } from '@/lib/progressStore';
+import { recordGameResult, getUserProgress, fetchRealLeaderboard, type ChallengeMatch } from '@/lib/progressStore';
+import { updateProfile } from '@/lib/socialStore';
 import { soundSystem } from '@/lib/soundSystem';
 import { checkAchievements, getUserAchievements, saveAchievement, type Achievement, type AchievementStats } from '@/lib/achievements';
 import type { Difficulty } from '@/lib/gameAI';
@@ -48,6 +48,7 @@ type Screen = 'loading' | 'home' | 'mode-select' | 'board-size' | 'difficulty' |
 
 const Index: React.FC = () => {
   const [currentScreen, setCurrentScreen] = useState<Screen>('loading');
+  const [settingsReturnScreen, setSettingsReturnScreen] = useState<Screen>('home');
   const [gameState, setGameState] = useState<GameState>(getGameState);
   const [selectedMode, setSelectedMode] = useState<GameMode>('computer');
   const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty>('medium');
@@ -55,28 +56,48 @@ const Index: React.FC = () => {
   const [isMuted, setIsMuted] = useState(soundSystem.getMuted());
   const [onlineMatch, setOnlineMatch] = useState<GameMatch | null>(null);
   const [isOnlineHost, setIsOnlineHost] = useState(false);
+  const [onlineCoinBet, setOnlineCoinBet] = useState(0);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [newAchievement, setNewAchievement] = useState<Achievement | null>(null);
   const [showLevelUp, setShowLevelUp] = useState(false);
   const [levelUpData, setLevelUpData] = useState({ level: 1, coins: 0, xp: 0 });
   const [challengeMatch, setChallengeMatch] = useState<ChallengeMatch | null>(null);
   const [isChallengeHost, setIsChallengeHost] = useState(false);
-  const [brainCoins, setBrainCoins] = useState(0);
+  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>(getLeaderboard);
 
-  // Load brain coins on mount
+  // Refresh game state from storage
+  const refreshGameState = useCallback(() => {
+    setGameState(getGameState());
+    setIsMuted(soundSystem.getMuted());
+  }, []);
 
+  // Unify cloud coins with local wallet on auth
   useEffect(() => {
-    const loadBrainCoins = async () => {
+    const syncCloudCoins = async () => {
       if (isAuthenticated) {
         const progress = await getUserProgress();
         if (progress) {
-          setBrainCoins(progress.coins);
+          syncCoinsFromCloud(progress.coins);
+          refreshGameState();
         }
       }
     };
-    loadBrainCoins();
-  }, [isAuthenticated]);
-  
+    syncCloudCoins();
+  }, [isAuthenticated, refreshGameState]);
+
+  // Load real leaderboard when visiting LeaderboardScreen
+  useEffect(() => {
+    if (currentScreen !== 'leaderboard') return;
+    let active = true;
+    const loadLeaderboard = async () => {
+      const realEntries = await fetchRealLeaderboard();
+      if (!active) return;
+      setLeaderboardEntries(realEntries.length > 0 ? realEntries : getLeaderboard());
+    };
+    loadLeaderboard();
+    return () => { active = false; };
+  }, [currentScreen]);
+
   // Silent sign-in: online multiplayer needs a session, but users never see a login screen
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
@@ -94,12 +115,7 @@ const Index: React.FC = () => {
 
     return () => subscription.unsubscribe();
   }, []);
-  
-  // Refresh game state from storage
-  const refreshGameState = useCallback(() => {
-    setGameState(getGameState());
-  }, []);
-  
+
   useEffect(() => {
     refreshGameState();
   }, [refreshGameState]);
@@ -107,19 +123,18 @@ const Index: React.FC = () => {
   // Sync sound pack with game state
   useEffect(() => {
     if (gameState.selectedSoundPack) {
-      soundSystem.setSoundPack(gameState.selectedSoundPack as any);
+      soundSystem.setSoundPack(gameState.selectedSoundPack);
     }
   }, [gameState.selectedSoundPack]);
 
   const handleLoadingComplete = () => {
     setCurrentScreen('home');
   };
-  
-  
+
   const handlePlay = () => {
     setCurrentScreen('mode-select');
   };
-  
+
   const handleSelectMode = (mode: GameMode) => {
     setSelectedMode(mode);
     if (mode === 'computer') {
@@ -143,9 +158,10 @@ const Index: React.FC = () => {
     }
   };
 
-  const handleOnlineRoomCreated = (match: GameMatch, isHost: boolean) => {
+  const handleOnlineRoomCreated = (match: GameMatch, isHost: boolean, coinBet: number = 0) => {
     setOnlineMatch(match);
     setIsOnlineHost(isHost);
+    setOnlineCoinBet(coinBet);
     setCurrentScreen('online-game');
   };
 
@@ -154,12 +170,12 @@ const Index: React.FC = () => {
     setIsChallengeHost(isHost);
     setCurrentScreen('challenge-game');
   };
-  
+
   const handleSelectDifficulty = (difficulty: Difficulty) => {
     setSelectedDifficulty(difficulty);
     setCurrentScreen('game');
   };
-  
+
   const handleGameEnd = useCallback(async (result: 'win' | 'loss' | 'draw') => {
     const opponent = selectedMode;
     addGameResult(result, opponent, selectedMode === 'computer' ? selectedDifficulty : undefined);
@@ -169,7 +185,7 @@ const Index: React.FC = () => {
     // Record game result for level system (only if authenticated)
     if (isAuthenticated) {
       const progressResult = await recordGameResult(result === 'win');
-      
+
       // Show level up popup if leveled up
       if (progressResult.leveledUp) {
         setLevelUpData({
@@ -196,7 +212,7 @@ const Index: React.FC = () => {
         perfectGames: 0,
         quickWins: 0,
       };
-      
+
       const newAchievements = await checkAchievements(stats, unlockedIds);
       if (newAchievements.length > 0) {
         for (const achievement of newAchievements) {
@@ -217,7 +233,7 @@ const Index: React.FC = () => {
     resetSessionWins();
     refreshGameState();
   };
-  
+
   const handlePurchase = (itemId: string): boolean => {
     const result = purchaseItem(itemId);
     if (result) {
@@ -226,7 +242,7 @@ const Index: React.FC = () => {
     }
     return false;
   };
-  
+
   const handleSelect = (itemId: string) => {
     const result = selectItem(itemId);
     if (result) {
@@ -234,16 +250,21 @@ const Index: React.FC = () => {
       // Update sound pack if a sound pack was selected
       const item = result.storeItems.find(i => i.id === itemId);
       if (item?.type === 'sound-pack' && item.soundPack) {
-        soundSystem.setSoundPack(item.soundPack as any);
+        soundSystem.setSoundPack(item.soundPack);
       }
     }
   };
-  
+
   const handleUpdateName = (name: string) => {
-    const result = updateUserName(name);
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const result = updateUserName(trimmed);
     setGameState(result);
+    if (isAuthenticated) {
+      updateProfile({ username: trimmed });
+    }
   };
-  
+
   const handleClaimDaily = (): boolean => {
     const result = claimDailyBonus();
     if (result) {
@@ -252,17 +273,22 @@ const Index: React.FC = () => {
     }
     return false;
   };
-  
-  const handleSimulateReferral = () => {
-    const result = simulateReferral();
-    setGameState(result);
+
+  const handleBrainCoinsUpdate = (newCoins: number) => {
+    syncCoinsFromCloud(newCoins);
+    refreshGameState();
   };
-  
+
+  const openSettings = (from: Screen) => {
+    setSettingsReturnScreen(from);
+    setCurrentScreen('settings');
+  };
+
   const goHome = () => {
     refreshGameState();
     setCurrentScreen('home');
   };
-  
+
   const goBack = () => {
     switch (currentScreen) {
       case 'mode-select':
@@ -282,6 +308,7 @@ const Index: React.FC = () => {
         break;
       case 'online-game':
         setOnlineMatch(null);
+        setOnlineCoinBet(0);
         setCurrentScreen('mode-select');
         break;
       case 'challenge-board':
@@ -292,7 +319,7 @@ const Index: React.FC = () => {
         setCurrentScreen('challenge-board');
         break;
       case 'settings':
-        setCurrentScreen('home');
+        setCurrentScreen(settingsReturnScreen);
         break;
       case 'profile':
       case 'store':
@@ -304,7 +331,7 @@ const Index: React.FC = () => {
     }
     refreshGameState();
   };
-  
+
   const renderScreen = () => {
     switch (currentScreen) {
       case 'loading':
@@ -325,10 +352,10 @@ const Index: React.FC = () => {
       case 'brain-master':
         return (
           <BrainMasterController
-            coins={brainCoins}
+            coins={gameState.coins}
             onBack={goHome}
-            onCoinsUpdate={setBrainCoins}
-            onSettings={() => setCurrentScreen('settings')}
+            onCoinsUpdate={handleBrainCoinsUpdate}
+            onSettings={() => openSettings('brain-master')}
           />
         );
       case 'mode-select':
@@ -375,8 +402,7 @@ const Index: React.FC = () => {
             onBack={goBack}
             onUpdateName={handleUpdateName}
             onClaimDaily={handleClaimDaily}
-            onSimulateReferral={handleSimulateReferral}
-            onSettings={() => setCurrentScreen('settings')}
+            onSettings={() => openSettings('profile')}
           />
         );
       case 'store':
@@ -391,7 +417,7 @@ const Index: React.FC = () => {
       case 'leaderboard':
         return (
           <LeaderboardScreen
-            leaderboard={getLeaderboard()}
+            leaderboard={leaderboardEntries}
             coins={gameState.coins}
             onBack={goBack}
           />
@@ -427,6 +453,9 @@ const Index: React.FC = () => {
             isHost={isOnlineHost}
             onBack={goBack}
             sessionWins={gameState.sessionWins}
+            coinBet={onlineCoinBet}
+            onGameEnd={handleGameEnd}
+            onCoinsChange={refreshGameState}
           />
         ) : null;
       case 'settings':
@@ -440,7 +469,7 @@ const Index: React.FC = () => {
         return null;
     }
   };
-  
+
   return (
     <div className="min-h-screen">
       <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-background"><div className="text-primary font-orbitron animate-pulse text-xl">Loading...</div></div>}>
@@ -460,10 +489,6 @@ const Index: React.FC = () => {
         isOpen={showLevelUp}
         onClose={() => setShowLevelUp(false)}
       />
-      <GameAssistant />
-      <Suspense fallback={null}>
-        <SocialMessagingHub />
-      </Suspense>
     </div>
   );
 };

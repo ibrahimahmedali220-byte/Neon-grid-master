@@ -1,20 +1,24 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Edit2, Check, Gift, Copy, CheckCheck, Flame, Trophy, Star, User, Camera, Settings, Bot, MessageCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { ArrowLeft, Edit2, Check, Gift, Copy, CheckCheck, Flame, Trophy, User, Camera, Settings, Bot, MessageCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import CoinDisplay from '../game/CoinDisplay';
 import NeonButton from '../game/NeonButton';
+import GameAssistant from '../game/GameAssistant';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import type { GameState, GameHistory } from '@/lib/gameStore';
 import { ACHIEVEMENTS, getUserAchievements, getRarityColor, getRarityBg, type Achievement } from '@/lib/achievements';
 import { getOrCreateProfile, updateProfile, type Profile } from '@/lib/socialStore';
 import { supabase } from '@/integrations/supabase/client';
+import { sanitizeSafeUrl, sanitizeTextInput } from '@/lib/resilience';
+import { toast } from 'sonner';
+
+const SocialMessagingHub = lazy(() => import('../social/SocialMessagingHub'));
 
 interface ProfileScreenProps {
   gameState: GameState;
   onBack: () => void;
   onUpdateName: (name: string) => void;
   onClaimDaily: () => boolean;
-  onSimulateReferral: () => void;
   onSettings?: () => void;
 }
 
@@ -23,7 +27,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onUpdateName,
   onClaimDaily,
-  onSimulateReferral,
   onSettings,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
@@ -34,6 +37,8 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [selectedTab, setSelectedTab] = useState<'stats' | 'achievements'>('stats');
   const [userProfile, setUserProfile] = useState<Profile | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
+  const [showMessages, setShowMessages] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -52,36 +57,49 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
     const file = e.target.files?.[0];
     if (!file || !userProfile) return;
 
-    // Validate file
-    if (!file.type.startsWith('image/')) return;
-    if (file.size > 5 * 1024 * 1024) return; // 5MB max
+    const ALLOWED_MIME_TO_EXT: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/gif': 'gif',
+    };
+
+    const fileExt = ALLOWED_MIME_TO_EXT[file.type];
+    if (!fileExt) {
+      toast.error('Please upload a JPG, PNG, WebP, or GIF image.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Image must be 2MB or smaller.');
+      return;
+    }
 
     setUploadingAvatar(true);
     try {
-      const fileExt = file.name.split('.').pop();
       const filePath = `${userProfile.user_id}/avatar.${fileExt}`;
 
-      // Upload to storage
+      // Upload to storage with explicit contentType
       const { error: uploadError } = await supabase.storage
         .from('avatars')
-        .upload(filePath, file, { upsert: true });
+        .upload(filePath, file, { upsert: true, contentType: file.type });
 
       if (uploadError) {
         console.error('Upload error:', uploadError);
+        toast.error('Could not upload avatar.');
         return;
       }
 
-      // Get public URL
+      // Get public URL and validate scheme
       const { data: { publicUrl } } = supabase.storage
         .from('avatars')
         .getPublicUrl(filePath);
 
-      // Add cache buster
-      const avatarUrl = `${publicUrl}?t=${Date.now()}`;
+      const safeUrl = sanitizeSafeUrl(`${publicUrl}?t=${Date.now()}`);
+      if (!safeUrl) return;
 
       // Update profile
-      await updateProfile({ avatar_url: avatarUrl });
-      setUserProfile(prev => prev ? { ...prev, avatar_url: avatarUrl } : null);
+      await updateProfile({ avatar_url: safeUrl });
+      setUserProfile(prev => prev ? { ...prev, avatar_url: safeUrl } : null);
     } catch (err) {
       console.error('Avatar upload failed:', err);
     } finally {
@@ -90,7 +108,11 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
   
   const handleSaveName = () => {
-    onUpdateName(name);
+    const cleanName = sanitizeTextInput(name, 32);
+    if (cleanName) {
+      onUpdateName(cleanName);
+      setName(cleanName);
+    }
     setIsEditing(false);
   };
   
@@ -159,7 +181,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 onChange={handleAvatarUpload}
                 className="hidden"
               />
@@ -368,7 +390,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {/* AI Agent and Messages */}
         <div className="flex flex-col gap-3">
           <motion.button
-            onClick={() => window.dispatchEvent(new Event('open-game-assistant'))}
+            onClick={() => setShowAssistant(true)}
             className="w-full glass-card p-4 rounded-2xl flex items-center gap-3 hover:scale-[1.02] transition-transform neon-border-cyan scale-in"
             whileTap={{ scale: 0.98 }}
           >
@@ -376,7 +398,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <span className="font-orbitron font-bold text-foreground">AI Agent</span>
           </motion.button>
           <motion.button
-            onClick={() => window.dispatchEvent(new Event('open-social-messages'))}
+            onClick={() => setShowMessages(true)}
             className="w-full glass-card p-4 rounded-2xl flex items-center gap-3 hover:scale-[1.02] transition-transform neon-border-pink scale-in"
             whileTap={{ scale: 0.98 }}
           >
@@ -456,9 +478,7 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
           
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">Referrals: {gameState.referralCount}</p>
-            <NeonButton onClick={onSimulateReferral} variant="accent" size="sm">
-              Simulate Referral
-            </NeonButton>
+            <span className="text-xs text-primary font-orbitron">Copy &amp; Share</span>
           </div>
         </div>
         
@@ -495,6 +515,11 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
           )}
         </div>
       </div>
+
+      <GameAssistant open={showAssistant} onClose={() => setShowAssistant(false)} />
+      <Suspense fallback={null}>
+        <SocialMessagingHub open={showMessages} onClose={() => setShowMessages(false)} />
+      </Suspense>
     </div>
   );
 };

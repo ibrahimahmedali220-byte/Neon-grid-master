@@ -28,8 +28,18 @@ import {
 
 type Tab = 'inbox' | 'search' | 'requests';
 
-const SocialMessagingHub: React.FC = () => {
-  const [isOpen, setIsOpen] = useState(false);
+interface SocialMessagingHubProps {
+  open?: boolean;
+  onClose?: () => void;
+}
+
+const SocialMessagingHub: React.FC<SocialMessagingHubProps> = ({ open, onClose }) => {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = open !== undefined ? open : internalOpen;
+  const handleClose = () => {
+    if (onClose) onClose();
+    else setInternalOpen(false);
+  };
   const [activeTab, setActiveTab] = useState<Tab>('inbox');
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [myProfile, setMyProfile] = useState<Profile | null>(null);
@@ -57,22 +67,30 @@ const SocialMessagingHub: React.FC = () => {
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Initialize
+  // Initialize & stay synced with auth session
   useEffect(() => {
-    const init = async () => {
+    const syncUser = async () => {
       const userId = await getCurrentUserId();
       setCurrentUserId(userId);
       if (userId) {
         const profile = await getOrCreateProfile();
         setMyProfile(profile);
+      } else {
+        setMyProfile(null);
       }
     };
-    init();
+    syncUser();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      syncUser();
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
   // Listen for external open event
   useEffect(() => {
-    const handler = () => setIsOpen(true);
+    const handler = () => setInternalOpen(true);
     window.addEventListener('open-social-messages', handler);
     return () => window.removeEventListener('open-social-messages', handler);
   }, []);
@@ -130,7 +148,7 @@ const SocialMessagingHub: React.FC = () => {
           if (selectedConversation && 
               (newMsg.sender_id === selectedConversation.friend_id || 
                newMsg.receiver_id === selectedConversation.friend_id)) {
-            setMessages(prev => [...prev, newMsg]);
+            setMessages(prev => prev.some(m => m.id === newMsg.id) ? prev : [...prev, newMsg]);
             if (newMsg.sender_id === selectedConversation.friend_id) {
               markMessagesAsRead(selectedConversation.friend_id);
             }
@@ -156,28 +174,29 @@ const SocialMessagingHub: React.FC = () => {
     };
   }, [currentUserId, selectedConversation, fetchData]);
 
-  // Search users
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      return;
-    }
-    setIsSearching(true);
-    const results = await searchUsers(searchQuery);
-    setSearchResults(results);
-    setIsSearching(false);
-  };
-
   // Debounced search
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (searchQuery.trim()) {
-        handleSearch();
-      } else {
-        setSearchResults([]);
+    let cancelled = false;
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      const results = await searchUsers(trimmed);
+      if (!cancelled) {
+        setSearchResults(results);
+        setIsSearching(false);
       }
     }, 300);
-    return () => clearTimeout(timer);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [searchQuery]);
 
   // Send friend request
@@ -204,7 +223,7 @@ const SocialMessagingHub: React.FC = () => {
     
     const msg = await sendDirectMessage(selectedConversation.friend_id, newMessage);
     if (msg) {
-      setMessages(prev => [...prev, msg]);
+      setMessages(prev => prev.some(m => m.id === msg.id) ? prev : [...prev, msg]);
       setNewMessage('');
       soundSystem.playClick();
     }
@@ -452,7 +471,7 @@ const SocialMessagingHub: React.FC = () => {
                 <div className="bg-secondary/10 border-b border-border shrink-0">
                   <div className="p-4 flex items-center gap-3">
                     <button
-                      onClick={() => setIsOpen(false)}
+                      onClick={handleClose}
                       className="p-2 rounded-lg hover:bg-muted/50 transition-colors"
                     >
                       <ArrowLeft className="w-5 h-5 text-foreground" />

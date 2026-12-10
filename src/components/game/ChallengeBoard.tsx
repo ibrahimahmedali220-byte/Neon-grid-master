@@ -20,6 +20,7 @@ import {
   joinChallengeMatch,
   payEntryFee,
   getAvailableChallenges,
+  getChallengeMatchById,
   type ChallengeMatch,
   type ChallengeTier,
   type UserProgress
@@ -85,27 +86,30 @@ const ChallengeBoard: React.FC<ChallengeBoardProps> = ({ onBack, onMatchReady })
     }
   };
 
-  const handleJoinChallenge = async () => {
-    if (roomCode.length !== 6) {
+  const handleJoinChallenge = async (codeOverride?: string) => {
+    const targetCode = (codeOverride ?? roomCode).trim().toUpperCase();
+    if (targetCode.length !== 6) {
       toast.error('Enter a valid 6-character room code');
       return;
     }
 
     setLoading(true);
-    const match = await joinChallengeMatch(roomCode, playerName);
-    setLoading(false);
+    const match = await joinChallengeMatch(targetCode, playerName);
 
     if (match) {
       soundSystem.playClick();
       // Pay entry fee
       const paid = await payEntryFee(match.id, false);
+      const latestMatch = (await getChallengeMatchById(match.id)) || match;
+      setLoading(false);
       if (paid) {
-        toast.success('Joined challenge! Paying entry fee...');
-        onMatchReady(match, false);
+        toast.success('Joined challenge! Entry fee paid.');
+        onMatchReady(latestMatch, false);
       } else {
         toast.error('Failed to pay entry fee');
       }
     } else {
+      setLoading(false);
       toast.error('Room not found or insufficient coins');
       soundSystem.playError();
     }
@@ -125,11 +129,12 @@ const ChallengeBoard: React.FC<ChallengeBoardProps> = ({ onBack, onMatchReady })
     
     setLoading(true);
     const paid = await payEntryFee(createdMatch.id, true);
+    const latestMatch = (await getChallengeMatchById(createdMatch.id)) || createdMatch;
     setLoading(false);
 
     if (paid) {
       toast.success('Entry fee paid! Waiting for opponent...');
-      onMatchReady(createdMatch, true);
+      onMatchReady(latestMatch, true);
     } else {
       toast.error('Failed to pay entry fee');
     }
@@ -406,7 +411,7 @@ const ChallengeBoard: React.FC<ChallengeBoardProps> = ({ onBack, onMatchReady })
             />
 
             <NeonButton
-              onClick={handleJoinChallenge}
+              onClick={() => handleJoinChallenge()}
               disabled={loading || roomCode.length !== 6}
               className="w-full max-w-xs"
             >
@@ -416,6 +421,36 @@ const ChallengeBoard: React.FC<ChallengeBoardProps> = ({ onBack, onMatchReady })
                 'Join & Pay Entry Fee'
               )}
             </NeonButton>
+
+            {availableMatches.length > 0 && (
+              <div className="w-full max-w-xs space-y-2">
+                <p className="text-xs font-orbitron text-muted-foreground text-center uppercase">
+                  Open Challenges
+                </p>
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {availableMatches.map((openMatch) => (
+                    <button
+                      key={openMatch.id}
+                      onClick={() => handleJoinChallenge(openMatch.room_code)}
+                      disabled={loading || !progress || progress.coins < openMatch.entry_fee}
+                      className="w-full glass-card p-3 rounded-xl flex items-center justify-between hover:border-primary/60 transition-colors disabled:opacity-50"
+                    >
+                      <div className="text-left">
+                        <p className="font-orbitron text-sm font-bold text-foreground">
+                          {openMatch.player_x_name}
+                        </p>
+                        <p className="text-xs text-muted-foreground uppercase">
+                          {openMatch.tier} • {openMatch.room_code}
+                        </p>
+                      </div>
+                      <span className="font-orbitron text-xs font-bold text-yellow-400">
+                        🪙 {openMatch.entry_fee}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

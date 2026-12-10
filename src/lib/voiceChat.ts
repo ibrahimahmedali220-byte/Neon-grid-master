@@ -217,7 +217,7 @@ class VoiceChat {
     }
   }
 
-  private sendSignal(type: string, data: any, withVideo?: boolean) {
+  private sendSignal(type: string, data: RTCSessionDescriptionInit | RTCIceCandidateInit, withVideo?: boolean) {
     this.channel?.send({
       type: 'broadcast',
       event: 'signal',

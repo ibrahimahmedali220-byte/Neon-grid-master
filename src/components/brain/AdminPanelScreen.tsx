@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Plus, Pencil, Trash2, Users, Brain, Search, Save, X } from 'lucide-react';
+import { ArrowLeft, Plus, Pencil, Trash2, Users, Brain, Search, Save, X, ShieldAlert } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { soundSystem } from '@/lib/soundSystem';
 import NeonButton from '@/components/game/NeonButton';
 import { useToast } from '@/hooks/use-toast';
 import type { BrainPuzzle } from '@/lib/puzzleStore';
+import type { Profile } from '@/lib/socialStore';
 
 interface AdminPanelScreenProps {
   onBack: () => void;
@@ -35,24 +36,39 @@ const emptyForm: PuzzleForm = {
 const AdminPanelScreen: React.FC<AdminPanelScreenProps> = ({ onBack }) => {
   const [tab, setTab] = useState<AdminTab>('puzzles');
   const [puzzles, setPuzzles] = useState<BrainPuzzle[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<Profile[]>([]);
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<PuzzleForm>(emptyForm);
   const [loading, setLoading] = useState(false);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const { toast } = useToast();
 
-  useEffect(() => { loadPuzzles(); loadUsers(); }, []);
+  useEffect(() => {
+    let active = true;
+    const verifyAdmin = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      const allowed = user?.app_metadata?.role === 'admin';
+      if (!active) return;
+      setIsAdmin(allowed);
+      if (allowed) {
+        loadPuzzles();
+        loadUsers();
+      }
+    };
+    verifyAdmin();
+    return () => { active = false; };
+  }, []);
 
   const loadPuzzles = async () => {
-    const { data } = await supabase.from('brain_puzzles').select('*').order('level', { ascending: true }).limit(1000);
+    const { data } = await supabase.from('brain_puzzles').select('*').order('level', { ascending: true }).limit(200);
     setPuzzles((data || []).map(p => ({ ...p, options: p.options as string[] | null })) as BrainPuzzle[]);
   };
 
   const loadUsers = async () => {
-    const { data } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
-    setUsers(data || []);
+    const { data } = await supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(200);
+    setUsers((data || []) as Profile[]);
   };
 
   const handleSave = async () => {
@@ -125,6 +141,39 @@ const AdminPanelScreen: React.FC<AdminPanelScreenProps> = ({ onBack }) => {
     u.username?.toLowerCase().includes(search.toLowerCase()) ||
     u.player_id?.includes(search)
   );
+
+  if (isAdmin === null) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen flex flex-col bg-gradient-to-br from-background via-background to-purple-900/20 p-4">
+        <div className="flex items-center gap-3 pb-4 border-b border-border">
+          <motion.button onClick={() => { soundSystem.playClick(); onBack(); }} className="p-2 rounded-full bg-card/80 border border-border" whileTap={{ scale: 0.9 }}>
+            <ArrowLeft className="w-5 h-5 text-primary" />
+          </motion.button>
+          <h1 className="font-orbitron text-xl font-bold">Admin Panel</h1>
+        </div>
+        <div className="flex-1 flex items-center justify-center">
+          <div className="glass-card p-6 rounded-2xl max-w-sm w-full text-center space-y-3 border border-destructive/40">
+            <ShieldAlert className="w-12 h-12 text-destructive mx-auto" />
+            <h2 className="font-orbitron text-lg font-bold text-foreground">Admin Access Required</h2>
+            <p className="text-sm text-muted-foreground">
+              Only authorized admin accounts can view or edit puzzles.
+            </p>
+            <NeonButton onClick={onBack} variant="secondary" size="md" className="w-full">
+              Go Back
+            </NeonButton>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-br from-background via-background to-purple-900/20">
@@ -233,10 +282,10 @@ const AdminPanelScreen: React.FC<AdminPanelScreenProps> = ({ onBack }) => {
               <input value={form.options} onChange={e => setForm({ ...form, options: e.target.value })} placeholder="Option A, Option B, Option C, Option D" className="w-full p-2 rounded-lg bg-card/50 border border-border text-sm outline-none focus:border-primary" />
             </div>
             <div className="grid grid-cols-3 gap-2">
-              {[1, 2, 3].map(n => (
-                <div key={n}>
-                  <label className="text-xs text-muted-foreground">Hint {n}</label>
-                  <input value={(form as any)[`hint${n}`]} onChange={e => setForm({ ...form, [`hint${n}`]: e.target.value })} className="w-full p-2 rounded-lg bg-card/50 border border-border text-sm outline-none focus:border-primary" />
+              {(['hint1', 'hint2', 'hint3'] as const).map((hintKey, idx) => (
+                <div key={hintKey}>
+                  <label className="text-xs text-muted-foreground">Hint {idx + 1}</label>
+                  <input value={form[hintKey]} onChange={e => setForm({ ...form, [hintKey]: e.target.value })} className="w-full p-2 rounded-lg bg-card/50 border border-border text-sm outline-none focus:border-primary" />
                 </div>
               ))}
             </div>

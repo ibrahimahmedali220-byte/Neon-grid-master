@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Wifi, WifiOff, LogOut, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 import GameBoard from '../game/GameBoard';
@@ -18,7 +18,7 @@ import {
   getBoardSizeFromBoard,
   getWinLengthFromSize
 } from '@/lib/multiplayerStore';
-import { getGameState, addGameResult, updateSessionWins } from '@/lib/gameStore';
+import { getGameState, addGameResult, updateSessionWins, addCoins, spendCoins } from '@/lib/gameStore';
 import { soundSystem } from '@/lib/soundSystem';
 import { getOrCreateProfile, getProfileByUserId, type Profile } from '@/lib/socialStore';
 import { generateWinningCombinations } from '@/lib/gameAI';
@@ -31,14 +31,20 @@ import VideoCallOverlay from '../game/VideoCallOverlay';
 interface OnlineGameScreenProps {
   initialMatch: GameMatch;
   isHost: boolean;
+  coinBet?: number;
   onBack: () => void;
+  onGameEnd?: (result: 'win' | 'loss' | 'draw') => void;
+  onCoinsChange?: () => void;
   sessionWins: { player: number; opponent: number };
 }
 
 const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
   initialMatch,
   isHost,
+  coinBet = 0,
   onBack,
+  onGameEnd,
+  onCoinsChange,
   sessionWins
 }) => {
   const [match, setMatch] = useState<GameMatch>(initialMatch);
@@ -55,6 +61,23 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
   const [videoOn, setVideoOn] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const waitingRef = useRef(waiting);
+  const betChargedRef = useRef(false);
+
+  useEffect(() => {
+    waitingRef.current = waiting;
+  }, [waiting]);
+
+  // Charge coin bet once match starts playing
+  useEffect(() => {
+    if (coinBet > 0 && match.status === 'playing' && !betChargedRef.current) {
+      const updated = spendCoins(coinBet);
+      if (updated) {
+        betChargedRef.current = true;
+        onCoinsChange?.();
+      }
+    }
+  }, [coinBet, match.status, onCoinsChange]);
 
   const gameState = getGameState();
   const mySymbol = isHost ? 'X' : 'O';
@@ -131,15 +154,21 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
     return null;
   }, [match.board]);
 
-  // Subscribe to room updates
+  // Subscribe to room updates (stable subscription without depending on waiting)
   useEffect(() => {
     const ch = subscribeToRoom(match.room_code, (updatedMatch) => {
       setMatch(updatedMatch);
       setConnected(true);
 
-      if (updatedMatch.status === 'playing' && waiting) {
+      if (updatedMatch.status === 'playing' && waitingRef.current) {
         setWaiting(false);
         setShowVS(true);
+      }
+
+      // Reset result popup state when rematch starts on either player's screen
+      if (!updatedMatch.winner && updatedMatch.status === 'playing') {
+        setShowResult(false);
+        setResultHandled(false);
       }
 
       // Play move sound when opponent makes a move
@@ -154,7 +183,7 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
     getRoom(match.room_code).then((room) => {
       if (room) {
         setMatch(room);
-        if (room.status === 'playing' && waiting) {
+        if (room.status === 'playing' && waitingRef.current) {
           setWaiting(false);
           setShowVS(true);
         }
@@ -166,31 +195,45 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
         unsubscribeFromRoom(ch);
       }
     };
-  }, [match.room_code, mySymbol, waiting]);
+  }, [match.room_code, mySymbol]);
 
   // Handle game end
   useEffect(() => {
     if (match.winner && !showResult && !resultHandled) {
       const isWin = match.winner === mySymbol;
       const isDraw = match.winner === 'draw';
+      const resultType: 'win' | 'loss' | 'draw' = isWin ? 'win' : isDraw ? 'draw' : 'loss';
 
       if (isWin) {
         soundSystem.playWin();
-        addGameResult('win', 'online');
-        updateSessionWins('win');
+        if (coinBet > 0 && betChargedRef.current) {
+          addCoins(coinBet * 2);
+        }
       } else if (isDraw) {
         soundSystem.playDraw();
-        addGameResult('draw', 'online');
+        if (coinBet > 0 && betChargedRef.current) {
+          addCoins(coinBet);
+        }
       } else {
         soundSystem.playLose();
-        addGameResult('loss', 'online');
-        updateSessionWins('loss');
       }
+
+      betChargedRef.current = false;
+
+      if (onGameEnd) {
+        onGameEnd(resultType);
+      } else {
+        addGameResult(resultType, 'online');
+        if (resultType !== 'draw') {
+          updateSessionWins(resultType);
+        }
+      }
+      onCoinsChange?.();
 
       setResultHandled(true);
       setTimeout(() => setShowResult(true), 500);
     }
-  }, [match.winner, showResult, mySymbol, resultHandled]);
+  }, [match.winner, showResult, mySymbol, resultHandled, coinBet, onGameEnd, onCoinsChange]);
 
   const handleCellClick = async (index: number) => {
     if (!isMyTurn || match.board[index] !== '' || match.status !== 'playing') {

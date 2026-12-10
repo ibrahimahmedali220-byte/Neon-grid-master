@@ -1,9 +1,11 @@
-import React, { useState, useRef, useEffect, memo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Send, X, Sparkles, Loader2, Copy, Check, ArrowLeft } from 'lucide-react';
+import { Send, Sparkles, Loader2, Copy, Check, ArrowLeft } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import ReactMarkdown from 'react-markdown';
 import { toast } from 'sonner';
+import { supabase } from '@/integrations/supabase/client';
+import { sanitizeTextInput } from '@/lib/resilience';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -31,7 +33,9 @@ const saveMessages = (messages: Message[]) => {
     // Only save non-welcome messages
     const toSave = messages.filter((_, i) => i > 0);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
-  } catch {}
+  } catch {
+    // Ignore storage quota errors
+  }
 };
 
 const CopyButton = memo(({ text }: { text: string }) => {
@@ -72,10 +76,20 @@ const ChatMessage = memo(({ msg }: { msg: Message }) => (
   </div>
 ));
 
-const GameAssistant: React.FC = () => {
-  const welcomeMsg: Message = { role: 'assistant', content: "Hey! 👋 I'm your Game Assistant. Ask me anything about Tic Tac Toe strategies, Brain Master puzzles, Mini Games tips, or anything about this app!", timestamp: Date.now() };
+interface GameAssistantProps {
+  open?: boolean;
+  onClose?: () => void;
+}
+
+const GameAssistant: React.FC<GameAssistantProps> = ({ open, onClose }) => {
+  const welcomeMsg: Message = { role: 'assistant', content: "Hey! 👋 I'm your Game Assistant. Ask me anything about Tic Tac Toe strategies, Brain Master puzzles, online battles, or anything about this app!", timestamp: Date.now() };
   
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = open !== undefined ? open : internalOpen;
+  const handleClose = () => {
+    if (onClose) onClose();
+    else setInternalOpen(false);
+  };
   const [messages, setMessages] = useState<Message[]>(() => {
     const saved = loadMessages();
     return [welcomeMsg, ...saved];
@@ -100,7 +114,7 @@ const GameAssistant: React.FC = () => {
 
   // Listen for external open event
   useEffect(() => {
-    const handler = () => setIsOpen(true);
+    const handler = () => setInternalOpen(true);
     window.addEventListener('open-game-assistant', handler);
     return () => window.removeEventListener('open-game-assistant', handler);
   }, []);
@@ -118,15 +132,30 @@ const GameAssistant: React.FC = () => {
   }, [messages, isOpen]);
 
   const streamChat = async (userMessages: Message[]) => {
-    const apiMessages = userMessages.map(m => ({ role: m.role, content: m.content }));
-    const resp = await fetch(CHAT_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-      },
-      body: JSON.stringify({ messages: apiMessages }),
-    });
+    const { data: { session } } = await supabase.auth.getSession();
+    const authToken = session?.access_token || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    const apiMessages = userMessages.slice(-12).map(m => ({
+      role: m.role,
+      content: sanitizeTextInput(m.content, 1000),
+    }));
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30_000);
+
+    let resp: Response;
+    try {
+      resp = await fetch(CHAT_URL, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ messages: apiMessages }),
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!resp.ok || !resp.body) {
       const errorData = await resp.json().catch(() => ({ error: 'Failed to get response' }));
@@ -181,7 +210,7 @@ const GameAssistant: React.FC = () => {
   };
 
   const handleSend = async () => {
-    const trimmedInput = input.trim();
+    const trimmedInput = sanitizeTextInput(input, 1000);
     if (!trimmedInput || isLoading) return;
 
     const userMessage: Message = { role: 'user', content: trimmedInput, timestamp: Date.now() };
@@ -213,7 +242,7 @@ const GameAssistant: React.FC = () => {
   const quickQuestions = [
     "How do I win?",
     "Best first move?",
-    "Mini games tips?",
+    "Brain Master tips?",
   ];
 
   return (
@@ -231,7 +260,7 @@ const GameAssistant: React.FC = () => {
             {/* Header */}
             <div className="bg-gradient-to-r from-primary/20 to-secondary/20 border-b border-border p-4 flex items-center gap-3 shrink-0">
               <button
-                onClick={() => setIsOpen(false)}
+                onClick={handleClose}
                 className="p-2 rounded-lg hover:bg-muted/50 transition-colors"
               >
                 <ArrowLeft className="w-5 h-5 text-foreground" />

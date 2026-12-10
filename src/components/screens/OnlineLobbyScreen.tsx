@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 
 interface OnlineLobbyScreenProps {
   onBack: () => void;
-  onRoomCreated: (match: GameMatch, isHost: boolean) => void;
+  onRoomCreated: (match: GameMatch, isHost: boolean, coinBet?: number) => void;
   onChallengeBoard: () => void;
 }
 
@@ -87,7 +87,7 @@ const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({ onBack, onRoomCre
   };
 
   const handleStartWaiting = () => {
-    if (createdRoom) onRoomCreated(createdRoom, true);
+    if (createdRoom) onRoomCreated(createdRoom, true, coinBet);
   };
 
   const handleStartMatchmaking = async () => {

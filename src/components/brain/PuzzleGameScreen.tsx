@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Clock, Zap, Brain, Home, RotateCcw, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Clock, Zap, Brain, Home, RotateCcw, ArrowRight, Lightbulb, SkipForward } from 'lucide-react';
 import { soundSystem } from '@/lib/soundSystem';
-import { getPuzzleByLevel, checkAnswer, skipLevel, SKIP_COST, type BrainPuzzle } from '@/lib/puzzleStore';
+import { getPuzzleByLevel, checkAnswer, revealHint, skipLevel, HINT_COSTS, SKIP_COST, type BrainPuzzle } from '@/lib/puzzleStore';
 import NeonButton from '@/components/game/NeonButton';
 import { useToast } from '@/hooks/use-toast';
 import confetti from 'canvas-confetti';
@@ -26,6 +26,8 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
   const [puzzle, setPuzzle] = useState<BrainPuzzle | null>(null);
   const [userAnswer, setUserAnswer] = useState('');
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const [revealedHints, setRevealedHints] = useState<string[]>([]);
+  const [usingHint, setUsingHint] = useState(false);
 
   const [showResult, setShowResult] = useState<'correct' | 'wrong' | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,14 +37,23 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
 
 
   useEffect(() => {
+    let active = true;
     const loadPuzzle = async () => {
+      setUserAnswer('');
+      setShowResult(null);
+      setRevealedHints([]);
+      setCoinsEarned(0);
+      setTimeLeft(null);
+
       const p = await getPuzzleByLevel(level);
+      if (!active) return;
       setPuzzle(p);
       if (p?.timer_seconds) {
         setTimeLeft(p.timer_seconds);
       }
     };
     loadPuzzle();
+    return () => { active = false; };
   }, [level]);
 
   useEffect(() => {
@@ -84,9 +95,7 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
     }
   };
 
-  const handleNext = async () => {
-    // Move to the next level
-    const nextLevel = level + 1;
+  const handleNext = () => {
     onComplete(coinsEarned, streak > 0 && streak % 5 === 0);
   };
 
@@ -100,9 +109,31 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
     }
   };
 
+  const nextHintNumber = (revealedHints.length + 1) as 1 | 2 | 3;
+  const availableHints = puzzle ? [puzzle.hint1, puzzle.hint2, puzzle.hint3].filter(Boolean) : [];
+  const hasMoreHints = revealedHints.length < availableHints.length && revealedHints.length < 3;
+  const nextHintCost = HINT_COSTS[revealedHints.length] ?? HINT_COSTS[HINT_COSTS.length - 1];
+
+  const handleUseHint = async () => {
+    if (!puzzle || !hasMoreHints || usingHint || showResult) return;
+    if (coins < nextHintCost) {
+      toast({ title: "Not enough coins!", description: `You need ${nextHintCost} coins for Hint ${nextHintNumber}.`, variant: "destructive" });
+      return;
+    }
+    setUsingHint(true);
+    const result = await revealHint(level, nextHintNumber);
+    setUsingHint(false);
+
+    if (result.success && result.hint) {
+      soundSystem.playClick();
+      setRevealedHints(prev => [...prev, result.hint!]);
+      onCoinsUpdate(coins - nextHintCost);
+    } else {
+      toast({ title: "Hint unavailable", description: "Could not unlock hint.", variant: "destructive" });
+    }
+  };
 
   const handleSkip = async () => {
-
     if (coins < SKIP_COST) {
       toast({ title: "Not enough coins!", description: `You need ${SKIP_COST} coins to skip.`, variant: "destructive" });
       return;
@@ -241,15 +272,54 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
           </div>
         )}
 
+        {revealedHints.length > 0 && (
+          <div className="w-full max-w-lg mb-4 space-y-2">
+            {revealedHints.map((hint, idx) => (
+              <div
+                key={idx}
+                className="glass-card px-4 py-2.5 rounded-xl border border-yellow-500/30 flex items-start gap-2"
+              >
+                <Lightbulb className="w-4 h-4 text-yellow-400 mt-0.5 flex-shrink-0" />
+                <p className="text-sm text-yellow-200">
+                  <span className="font-bold text-yellow-400">Hint {idx + 1}:</span> {hint}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
         <NeonButton
           onClick={handleSubmit}
           variant="primary"
           size="lg"
-          className="w-full max-w-lg mb-4"
+          className="w-full max-w-lg mb-3"
           disabled={!userAnswer.trim() || isSubmitting || showResult !== null}
         >
           {isSubmitting ? 'Checking...' : 'SUBMIT ANSWER'}
         </NeonButton>
+
+        <div className="grid grid-cols-2 gap-3 w-full max-w-lg mb-4">
+          <button
+            type="button"
+            onClick={handleUseHint}
+            disabled={!hasMoreHints || usingHint || showResult !== null}
+            className="glass-card px-4 py-2.5 rounded-xl border border-yellow-500/30 hover:border-yellow-400/60 disabled:opacity-40 flex items-center justify-center gap-2 text-sm font-rajdhani font-semibold text-yellow-400 transition-colors"
+          >
+            <Lightbulb className="w-4 h-4" />
+            <span>
+              {hasMoreHints ? `Hint ${nextHintNumber} (${nextHintCost}🪙)` : 'All Hints Used'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSkip}
+            disabled={showResult !== null}
+            className="glass-card px-4 py-2.5 rounded-xl border border-border hover:border-primary/50 disabled:opacity-40 flex items-center justify-center gap-2 text-sm font-rajdhani font-semibold text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <SkipForward className="w-4 h-4" />
+            <span>Skip ({SKIP_COST}🪙)</span>
+          </button>
+        </div>
 
       </div>
 

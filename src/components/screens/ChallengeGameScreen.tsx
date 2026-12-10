@@ -8,7 +8,9 @@ import {
   CHALLENGE_TIERS,
   subscribeToChallengeMatch,
   distributeChallengeWinnings,
-  refundChallenge 
+  refundChallenge,
+  startChallengeMatch,
+  getChallengeMatchById
 } from '@/lib/progressStore';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -63,13 +65,17 @@ const ChallengeGameScreen: React.FC<ChallengeGameScreenProps> = ({
     return { winner: null, line: null };
   }, []);
 
-  // Subscribe to match updates
+  // Sync latest match & subscribe to updates
   useEffect(() => {
-    const channel = subscribeToChallengeMatch(match.id, (updatedMatch) => {
+    const syncMatch = (updatedMatch: ChallengeMatch) => {
       setMatch(updatedMatch);
       const newBoard = updatedMatch.board.map(cell => (cell === '' ? null : cell as Player)) as Board;
       setBoard(newBoard);
-      
+
+      if (updatedMatch.status === 'ready' && updatedMatch.player_x_paid && updatedMatch.player_o_paid) {
+        startChallengeMatch(updatedMatch.id);
+      }
+
       if (updatedMatch.status === 'completed' && updatedMatch.winner) {
         const { line } = checkWinnerWithLine(newBoard);
         setWinningLine(line);
@@ -86,11 +92,18 @@ const ChallengeGameScreen: React.FC<ChallengeGameScreenProps> = ({
           soundSystem.playWin();
         } else if (isDraw) {
           soundSystem.playDraw();
+          refundChallenge(updatedMatch.id);
         } else {
           soundSystem.playLose();
         }
       }
+    };
+
+    getChallengeMatchById(match.id).then((latest) => {
+      if (latest) syncMatch(latest);
     });
+
+    const channel = subscribeToChallengeMatch(match.id, syncMatch);
 
     return () => {
       supabase.removeChannel(channel);
@@ -129,24 +142,24 @@ const ChallengeGameScreen: React.FC<ChallengeGameScreenProps> = ({
     if (winner) {
       updateData.status = 'completed';
       updateData.winner = winner;
-      
-      // Distribute winnings if we won
-      if (winner === playerSymbol) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await distributeChallengeWinnings(
-            match.id, 
-            user.id, 
-            isHost ? match.player_x_name : match.player_o_name || ''
-          );
-        }
-      }
     }
 
     await supabase
       .from('challenge_matches')
       .update(updateData)
       .eq('id', match.id);
+
+    // Distribute winnings after match status/winner is saved
+    if (winner === playerSymbol) {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await distributeChallengeWinnings(
+          match.id, 
+          user.id, 
+          isHost ? match.player_x_name : match.player_o_name || ''
+        );
+      }
+    }
 
     setBoard(newBoard);
   };

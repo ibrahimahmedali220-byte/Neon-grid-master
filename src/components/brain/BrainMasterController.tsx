@@ -49,13 +49,8 @@ const BrainMasterController: React.FC<BrainMasterControllerProps> = ({
       });
     }
 
-    // Move to the next level explicitly
-    setCurrentLevel(prev => prev + 1);
-    // Force re-render by briefly switching screen
-    setCurrentScreen('home');
-    setTimeout(() => {
-      setCurrentScreen('game');
-    }, 50);
+    // Move to the next level smoothly without flashing home
+    setCurrentLevel(prev => Math.min(500, prev + 1));
   };
 
   const handleGameBack = () => {

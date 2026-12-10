@@ -1,6 +1,8 @@
 // Sound System with Web Audio API and Vibration
 
-type SoundPack = 'default' | 'retro' | 'scifi' | 'nature' | 'electronic';
+export type SoundPack = 'default' | 'retro' | 'scifi' | 'nature' | 'electronic';
+
+type WebkitAudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 interface SoundConfig {
   move: { frequency: number; duration: number; type: OscillatorType };
@@ -72,7 +74,11 @@ class SoundSystem {
 
   private getAudioContext(): AudioContext {
     if (!this.audioContext) {
-      this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioCtx = window.AudioContext || (window as WebkitAudioWindow).webkitAudioContext;
+      if (!AudioCtx) {
+        throw new Error('Web Audio API not supported');
+      }
+      this.audioContext = new AudioCtx();
     }
     return this.audioContext;
   }
@@ -112,9 +118,10 @@ class SoundSystem {
     }
   }
 
-  setSoundPack(pack: SoundPack) {
-    this.currentPack = pack;
-    localStorage.setItem('ttt-sound-pack', pack);
+  setSoundPack(pack: string) {
+    const validPack: SoundPack = pack in SOUND_PACKS ? (pack as SoundPack) : 'default';
+    this.currentPack = validPack;
+    localStorage.setItem('ttt-sound-pack', validPack);
   }
 
   getSoundPack(): SoundPack {
