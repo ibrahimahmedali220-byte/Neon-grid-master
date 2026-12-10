@@ -1,6 +1,12 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { checkRateLimit, getCorsHeaders, logStructured } from "../_shared/security.ts";
+import {
+  checkRateLimit,
+  getClientIp,
+  getCorsHeaders,
+  logStructured,
+  readJsonBodyWithLimit,
+} from "../_shared/security.ts";
 
 const SYSTEM_PROMPT = `You are an expert Game Assistant for a gaming app called "Tic Tac Toe Premium". You help players of all ages.
 
@@ -100,7 +106,30 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
-    // Verify caller JWT so unauthenticated bots cannot abuse AI credits
+    // Fail closed if auth backend credentials are unavailable
+    if (!supabaseUrl || !supabaseServiceKey) {
+      logStructured("error", "ai_auth_misconfigured", { requestId });
+      return new Response(JSON.stringify({ error: "Service temporarily unavailable" }), {
+        status: 503,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Per-IP coarse rate limit before JWT verification
+    const ipRate = checkRateLimit(`ai-ip:${getClientIp(req)}`, 40, 60_000);
+    if (!ipRate.allowed) {
+      logStructured("warn", "ai_ip_rate_limited", { requestId });
+      return new Response(JSON.stringify({ error: "Rate limit exceeded. Please wait a moment." }), {
+        status: 429,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/json",
+          "Retry-After": String(ipRate.retryAfterSec),
+        },
+      });
+    }
+
+    // Verify caller JWT strictly so unauthenticated bots cannot abuse AI credits
     const authHeader = req.headers.get("Authorization");
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
@@ -109,19 +138,16 @@ serve(async (req) => {
       });
     }
 
-    let rateLimitKey = "anon";
-    if (supabaseUrl && supabaseServiceKey) {
-      const supabase = createClient(supabaseUrl, supabaseServiceKey);
-      const token = authHeader.slice(7).trim();
-      const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-      if (authError || !user) {
-        return new Response(JSON.stringify({ error: "Invalid session" }), {
-          status: 401,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      rateLimitKey = `ai:${user.id}`;
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const token = authHeader.slice(7).trim();
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: "Invalid session" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
+    const rateLimitKey = `ai:${user.id}`;
 
     // Per-user rate limit: 20 AI requests / minute
     const rate = checkRateLimit(rateLimitKey, 20, 60_000);
@@ -137,8 +163,14 @@ serve(async (req) => {
       });
     }
 
-    const body = await req.json();
-    const rawMessages = body?.messages;
+    const parsedBody = await readJsonBodyWithLimit<{ messages?: unknown }>(req, 32_768);
+    if (!parsedBody.ok) {
+      return new Response(JSON.stringify({ error: parsedBody.error }), {
+        status: parsedBody.status,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const rawMessages = parsedBody.data?.messages;
 
     if (!Array.isArray(rawMessages) || rawMessages.length === 0 || rawMessages.length > 30) {
       return new Response(JSON.stringify({ error: "Invalid messages payload" }), {

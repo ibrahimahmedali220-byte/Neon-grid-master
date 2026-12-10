@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Zap } from 'lucide-react';
+import { sanitizeSafeUrl } from '@/lib/resilience';
 
 interface PlayerInfo {
   name: string;
@@ -45,9 +46,11 @@ const VSScreen: React.FC<VSScreenProps> = ({ playerX, playerO, onComplete }) => 
         }}
         transition={{ duration: 0.8, repeat: Infinity, ease: 'easeInOut' }}
       >
-        {player.avatarUrl ? (
-          <img src={player.avatarUrl} alt={player.name} className="w-full h-full object-cover" />
-        ) : (
+        {(() => {
+          const safeAvatarUrl = sanitizeSafeUrl(player.avatarUrl);
+          return safeAvatarUrl ? (
+            <img src={safeAvatarUrl} alt={player.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+          ) : (
           <div 
             className="w-full h-full flex items-center justify-center text-3xl font-black font-orbitron"
             style={{
@@ -59,7 +62,8 @@ const VSScreen: React.FC<VSScreenProps> = ({ playerX, playerO, onComplete }) => 
           >
             {player.name.charAt(0).toUpperCase()}
           </div>
-        )}
+          );
+        })()}
       </motion.div>
       <motion.p
         className="font-orbitron font-bold text-lg text-foreground text-center max-w-28 truncate"

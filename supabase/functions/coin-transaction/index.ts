@@ -1,30 +1,48 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { checkRateLimit, getCorsHeaders, logStructured } from "../_shared/security.ts";
+import {
+  checkRateLimit,
+  getClientIp,
+  getCorsHeaders,
+  logStructured,
+  readJsonBodyWithLimit,
+} from "../_shared/security.ts";
 
-const ALLOWED_TYPES = new Set([
-  'challenge_entry',
-  'challenge_win',
-  'challenge_refund',
-  'level_up',
-  'level_reward',
-  'puzzle_reward',
-  'hint_purchase',
-  'level_skip',
-  'daily_challenge',
-  'ad_reward',
-  'online_bet',
-  'online_win',
-  'online_refund',
-  'store_purchase',
-  'daily_bonus',
-]);
+type TransactionAction = 'deduct' | 'award' | 'refund';
 
-const MAX_TRANSACTION_AMOUNT = 10000;
+interface TransactionRule {
+  action: TransactionAction;
+  maxAmount: number;
+  requiresMatchId?: boolean;
+  perMinuteLimit?: number;
+  dbWindowHours?: number;
+  dbWindowMaxCount?: number;
+}
+
+// Strict server-side allowlist mapping every transaction type to its valid direction, max cap, and anti-abuse limits
+const TRANSACTION_RULES: Record<string, TransactionRule> = {
+  challenge_entry: { action: 'deduct', maxAmount: 1000, requiresMatchId: true },
+  challenge_win: { action: 'award', maxAmount: 2000, requiresMatchId: true },
+  challenge_refund: { action: 'refund', maxAmount: 1000, requiresMatchId: true },
+  level_up: { action: 'award', maxAmount: 100, perMinuteLimit: 5 },
+  level_reward: { action: 'award', maxAmount: 100, perMinuteLimit: 5 },
+  puzzle_reward: { action: 'award', maxAmount: 60, perMinuteLimit: 15 },
+  hint_purchase: { action: 'deduct', maxAmount: 30 },
+  level_skip: { action: 'deduct', maxAmount: 50 },
+  daily_challenge: { action: 'award', maxAmount: 50, dbWindowHours: 20, dbWindowMaxCount: 1 },
+  daily_bonus: { action: 'award', maxAmount: 150, dbWindowHours: 20, dbWindowMaxCount: 1 },
+  ad_reward: { action: 'award', maxAmount: 25, dbWindowHours: 1, dbWindowMaxCount: 6 },
+  online_bet: { action: 'deduct', maxAmount: 1000, perMinuteLimit: 10 },
+  online_win: { action: 'award', maxAmount: 2000, perMinuteLimit: 10 },
+  online_refund: { action: 'refund', maxAmount: 1000, perMinuteLimit: 10 },
+  store_purchase: { action: 'deduct', maxAmount: 1000 },
+};
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IDEMPOTENCY_REGEX = /^[a-zA-Z0-9:_-]{4,100}$/;
 
 interface TransactionRequest {
-  action: 'deduct' | 'award' | 'refund';
+  action: TransactionAction;
   amount: number;
   type: string;
   description: string;
@@ -35,6 +53,7 @@ interface TransactionRequest {
 serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
   const requestId = crypto.randomUUID();
+  const jsonHeaders = { ...corsHeaders, "Content-Type": "application/json" };
 
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -43,21 +62,39 @@ serve(async (req) => {
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
       status: 405,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: jsonHeaders,
     });
   }
 
   try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!supabaseUrl || !supabaseServiceKey) {
+      logStructured("error", "coin_tx_misconfigured", { requestId });
+      return new Response(JSON.stringify({ error: 'Service temporarily unavailable' }), {
+        status: 503,
+        headers: jsonHeaders,
+      });
+    }
+
+    // Per-IP coarse abuse shield before auth lookup
+    const ipLimit = checkRateLimit(`coin-ip:${getClientIp(req)}`, 60, 60_000);
+    if (!ipLimit.allowed) {
+      logStructured("warn", "coin_tx_ip_rate_limited", { requestId });
+      return new Response(JSON.stringify({ error: 'Too many requests, please wait' }), {
+        status: 429,
+        headers: { ...jsonHeaders, "Retry-After": String(ipLimit.retryAfterSec) },
+      });
+    }
+
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Get user from JWT
+    // Get user from verified JWT
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: jsonHeaders,
       });
     }
 
@@ -67,81 +104,160 @@ serve(async (req) => {
     if (authError || !user) {
       return new Response(JSON.stringify({ error: 'Invalid token' }), {
         status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: jsonHeaders,
       });
     }
 
-    // Per-user rate limit: 30 coin transactions / minute
-    const limit = checkRateLimit(`coin:${user.id}`, 30, 60_000);
+    // Per-user rate limit: 25 coin transactions / minute
+    const limit = checkRateLimit(`coin:${user.id}`, 25, 60_000);
     if (!limit.allowed) {
       logStructured("warn", "coin_tx_rate_limited", { requestId, userId: user.id });
       return new Response(JSON.stringify({ error: 'Too many requests, please wait' }), {
         status: 429,
-        headers: {
-          ...corsHeaders,
-          "Content-Type": "application/json",
-          "Retry-After": String(limit.retryAfterSec),
-        },
+        headers: { ...jsonHeaders, "Retry-After": String(limit.retryAfterSec) },
       });
     }
 
-    const body: TransactionRequest = await req.json();
-    const { action, amount, type, description, matchId, idempotencyKey } = body;
+    // Parse & bound JSON body
+    const parsed = await readJsonBodyWithLimit<TransactionRequest>(req, 8_192);
+    if (!parsed.ok) {
+      return new Response(JSON.stringify({ error: parsed.error }), {
+        status: parsed.status,
+        headers: jsonHeaders,
+      });
+    }
 
-    // Validate request inputs strictly
+    const { action, amount, type, description, matchId, idempotencyKey } = parsed.data;
+    const rule = typeof type === 'string' ? TRANSACTION_RULES[type] : undefined;
+
+    // Strict input & policy validation
     if (
-      !action ||
-      !['deduct', 'award', 'refund'].includes(action) ||
+      !rule ||
+      action !== rule.action ||
       typeof amount !== 'number' ||
       !Number.isInteger(amount) ||
       amount < 1 ||
-      amount > MAX_TRANSACTION_AMOUNT ||
-      typeof type !== 'string' ||
-      !ALLOWED_TYPES.has(type) ||
+      amount > rule.maxAmount ||
       typeof description !== 'string' ||
       description.trim().length === 0 ||
       description.length > 200 ||
+      (rule.requiresMatchId && (!matchId || typeof matchId !== 'string' || !UUID_REGEX.test(matchId))) ||
       (matchId !== undefined && (typeof matchId !== 'string' || !UUID_REGEX.test(matchId))) ||
-      (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || idempotencyKey.length > 100))
+      (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || !IDEMPOTENCY_REGEX.test(idempotencyKey.trim())))
     ) {
+      logStructured("warn", "coin_tx_invalid_params", { requestId, userId: user.id, type, action });
       return new Response(JSON.stringify({ error: 'Invalid request parameters' }), {
         status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: jsonHeaders,
       });
     }
 
-    // Verify match ownership & exact stake/prize when a challenge match reference is provided
+    // Per-type burst rate limit (anti-farming)
+    if (rule.perMinuteLimit) {
+      const typeLimit = checkRateLimit(`coin:${user.id}:${type}`, rule.perMinuteLimit, 60_000);
+      if (!typeLimit.allowed) {
+        logStructured("warn", "coin_tx_type_rate_limited", { requestId, userId: user.id, type });
+        return new Response(JSON.stringify({ error: 'Reward claim limit reached, please wait' }), {
+          status: 429,
+          headers: { ...jsonHeaders, "Retry-After": String(typeLimit.retryAfterSec) },
+        });
+      }
+    }
+
+    // Persistent DB-backed cooldown window check for daily/ad rewards (survives cold starts)
+    if (rule.dbWindowHours && rule.dbWindowMaxCount) {
+      const sinceIso = new Date(Date.now() - rule.dbWindowHours * 60 * 60 * 1000).toISOString();
+      const { count: recentCount, error: countError } = await supabase
+        .from('coin_transactions')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('transaction_type', type)
+        .gte('created_at', sinceIso);
+
+      if (countError) {
+        logStructured("error", "coin_tx_window_check_failed", { requestId, userId: user.id, type });
+        return new Response(JSON.stringify({ error: 'Unable to verify reward eligibility' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      if ((recentCount || 0) >= rule.dbWindowMaxCount) {
+        logStructured("warn", "coin_tx_duplicate_reward_blocked", { requestId, userId: user.id, type });
+        return new Response(JSON.stringify({ error: 'Reward already claimed for this period' }), {
+          status: 429,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Deterministic server-generated idempotency keys for challenge matches prevent replay & double claims
+    let effectiveIdempotencyKey: string | null = idempotencyKey?.trim() || null;
+
     if (matchId) {
       const { data: match, error: matchError } = await supabase
         .from('challenge_matches')
-        .select('player_x_id, player_o_id, entry_fee, prize')
+        .select('player_x_id, player_o_id, player_x_paid, player_o_paid, entry_fee, prize, status, winner')
         .eq('id', matchId)
         .maybeSingle();
 
-      if (matchError || !match || (match.player_x_id !== user.id && match.player_o_id !== user.id)) {
+      const isPlayerX = match?.player_x_id === user.id;
+      const isPlayerO = match?.player_o_id === user.id;
+
+      if (matchError || !match || (!isPlayerX && !isPlayerO)) {
         return new Response(JSON.stringify({ error: 'Unauthorized match reference' }), {
           status: 403,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          headers: jsonHeaders,
         });
       }
 
-      if (type === 'challenge_win' && amount > match.prize) {
-        return new Response(JSON.stringify({ error: 'Invalid prize amount' }), {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-
-      if ((type === 'challenge_entry' || type === 'challenge_refund') && amount !== match.entry_fee) {
-        return new Response(JSON.stringify({ error: 'Invalid entry fee amount' }), {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+      if (type === 'challenge_win') {
+        const isWinner = (match.winner === 'X' && isPlayerX) || (match.winner === 'O' && isPlayerO);
+        if (
+          match.status !== 'completed' ||
+          !match.player_x_paid ||
+          !match.player_o_paid ||
+          !isWinner ||
+          amount !== match.prize
+        ) {
+          logStructured("warn", "coin_tx_invalid_challenge_win", {
+            requestId,
+            userId: user.id,
+            matchId,
+          });
+          return new Response(JSON.stringify({ error: 'Match win not verified for prize claim' }), {
+            status: 403,
+            headers: jsonHeaders,
+          });
+        }
+        effectiveIdempotencyKey = `challenge_win:${matchId}`;
+      } else if (type === 'challenge_entry') {
+        if (amount !== match.entry_fee) {
+          return new Response(JSON.stringify({ error: 'Invalid entry fee amount' }), {
+            status: 400,
+            headers: jsonHeaders,
+          });
+        }
+        effectiveIdempotencyKey = `challenge_entry:${matchId}:${user.id}`;
+      } else if (type === 'challenge_refund') {
+        const hasPaid = isPlayerX ? match.player_x_paid : match.player_o_paid;
+        const isWinOutcome = match.status === 'completed' && (match.winner === 'X' || match.winner === 'O');
+        if (!hasPaid || isWinOutcome || amount !== match.entry_fee) {
+          logStructured("warn", "coin_tx_invalid_challenge_refund", {
+            requestId,
+            userId: user.id,
+            matchId,
+          });
+          return new Response(JSON.stringify({ error: 'Match is not eligible for refund' }), {
+            status: 403,
+            headers: jsonHeaders,
+          });
+        }
+        effectiveIdempotencyKey = `challenge_refund:${matchId}:${user.id}`;
       }
     }
 
     const cleanDescription = description.trim();
-    const safeIdempotencyKey = idempotencyKey?.trim() || null;
 
     // Prefer atomic row-locked PostgreSQL RPC (ACID + FOR UPDATE + idempotency)
     const { data: rpcResult, error: rpcError } = await supabase.rpc('process_coin_transaction', {
@@ -151,7 +267,7 @@ serve(async (req) => {
       p_type: type,
       p_description: cleanDescription,
       p_reference_id: matchId || null,
-      p_idempotency_key: safeIdempotencyKey,
+      p_idempotency_key: effectiveIdempotencyKey,
     });
 
     if (!rpcError && Array.isArray(rpcResult) && rpcResult[0]) {
@@ -176,18 +292,42 @@ serve(async (req) => {
           description: cleanDescription,
         },
       }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: jsonHeaders,
       });
     }
 
     if (rpcError && rpcError.message?.toLowerCase().includes('insufficient')) {
       return new Response(JSON.stringify({ error: 'Insufficient coins' }), {
         status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: jsonHeaders,
       });
     }
 
-    // Fallback: optimistic concurrency check on user_progress if migration RPC is not yet deployed
+    // Fallback when process_coin_transaction RPC is not yet migrated: enforce idempotency + optimistic concurrency
+    if (effectiveIdempotencyKey) {
+      const { data: existingTx } = await supabase
+        .from('coin_transactions')
+        .select('balance_after')
+        .eq('user_id', user.id)
+        .eq('idempotency_key', effectiveIdempotencyKey)
+        .maybeSingle();
+
+      if (existingTx) {
+        return new Response(JSON.stringify({
+          success: true,
+          newBalance: existingTx.balance_after,
+          duplicate: true,
+          transaction: {
+            amount: action === 'deduct' ? -amount : amount,
+            type,
+            description: cleanDescription,
+          },
+        }), {
+          headers: jsonHeaders,
+        });
+      }
+    }
+
     const { data: progress, error: progressError } = await supabase
       .from('user_progress')
       .select('*')
@@ -197,7 +337,7 @@ serve(async (req) => {
     if (progressError || !progress) {
       return new Response(JSON.stringify({ error: 'User progress not found' }), {
         status: 404,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: jsonHeaders,
       });
     }
 
@@ -208,7 +348,7 @@ serve(async (req) => {
       if (progress.coins < amount) {
         return new Response(JSON.stringify({ error: 'Insufficient coins' }), {
           status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          headers: jsonHeaders,
         });
       }
       newBalance = progress.coins - amount;
@@ -236,7 +376,7 @@ serve(async (req) => {
       logStructured("warn", "coin_tx_conflict", { requestId, userId: user.id });
       return new Response(JSON.stringify({ error: 'Failed to update balance, please retry' }), {
         status: 409,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        headers: jsonHeaders,
       });
     }
 
@@ -248,6 +388,7 @@ serve(async (req) => {
       description: cleanDescription,
       balance_before: progress.coins,
       balance_after: newBalance,
+      ...(effectiveIdempotencyKey ? { idempotency_key: effectiveIdempotencyKey } : {}),
     });
 
     logStructured("info", "coin_tx_processed_fallback", {
@@ -267,7 +408,7 @@ serve(async (req) => {
         description: cleanDescription,
       },
     }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: jsonHeaders,
     });
 
   } catch (error) {
@@ -277,7 +418,7 @@ serve(async (req) => {
     });
     return new Response(JSON.stringify({ error: "Transaction failed" }), {
       status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: jsonHeaders,
     });
   }
 });

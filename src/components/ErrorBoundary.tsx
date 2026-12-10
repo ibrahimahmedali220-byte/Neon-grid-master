@@ -27,6 +27,10 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     });
   }
 
+  handleRecover = (): void => {
+    this.setState({ hasError: false });
+  };
+
   handleReload = (): void => {
     this.setState({ hasError: false });
     window.location.reload();
@@ -42,16 +46,25 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
               Something went wrong
             </h1>
             <p className="text-sm text-muted-foreground">
-              The game hit an unexpected error. Your progress is safe—tap below to reload cleanly.
+              The game hit an unexpected error. Your progress is safe—tap below to resume cleanly.
             </p>
-            <button
-              type="button"
-              onClick={this.handleReload}
-              className="w-full py-3 px-4 rounded-xl bg-primary text-primary-foreground font-orbitron font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
-            >
-              <RefreshCw className="w-4 h-4" />
-              Reload Game
-            </button>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={this.handleRecover}
+                className="w-full py-3 px-4 rounded-xl bg-primary text-primary-foreground font-orbitron font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Resume Game
+              </button>
+              <button
+                type="button"
+                onClick={this.handleReload}
+                className="w-full py-2.5 px-4 rounded-xl bg-card/60 border border-border text-foreground font-orbitron text-sm hover:bg-card transition-colors"
+              >
+                Reload Page
+              </button>
+            </div>
           </div>
         </div>
       );

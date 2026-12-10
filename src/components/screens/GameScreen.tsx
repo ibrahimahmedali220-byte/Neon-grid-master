@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowLeft, RotateCcw, RefreshCw, Home, Trophy, Zap } from 'lucide-react';
 import GameBoard from '../game/GameBoard';
 import ResultPopup from '../game/ResultPopup';
@@ -62,6 +62,7 @@ const GameScreen: React.FC<GameScreenProps> = ({
   const [showResult, setShowResult] = useState(false);
   const [moveHistory, setMoveHistory] = useState<Move[]>([]);
   const [isAIThinking, setIsAIThinking] = useState(false);
+  const resultReportedRef = useRef(false);
   
   const playingVsAI = mode === 'computer' || (isInfinity && infinityOpponent === 'ai');
   const isComputerTurn = playingVsAI && currentPlayer === 'O' && !gameOver;
@@ -89,6 +90,7 @@ const GameScreen: React.FC<GameScreenProps> = ({
   }, [size, isInfinity]);
   
   const resetGame = useCallback(() => {
+    resultReportedRef.current = false;
     setBoard(createEmptyBoard(size));
     setCurrentPlayer('X');
     setXQueue([]);
@@ -108,7 +110,7 @@ const GameScreen: React.FC<GameScreenProps> = ({
     soundSystem.playMove();
     
     setMoveHistory(prev => [
-      ...prev,
+      ...prev.slice(-39),
       { board: [...board], player: currentPlayer, xQueue: [...xQueue], oQueue: [...oQueue] }
     ]);
 
@@ -146,19 +148,23 @@ const GameScreen: React.FC<GameScreenProps> = ({
     if (isComputerTurn && !gameOver) {
       setIsAIThinking(true);
       const timeout = setTimeout(() => {
-        let aiMove: number;
-        if (isInfinity) {
-          aiMove = getInfinityAIMove(board, xQueue, oQueue, difficulty);
-        } else if (size === 3) {
-          aiMove = getAIMove(board, difficulty);
-        } else {
-          aiMove = getAIMoveNxN(board, size, winLength, difficulty);
+        let aiMove = -1;
+        try {
+          if (isInfinity) {
+            aiMove = getInfinityAIMove(board, xQueue, oQueue, difficulty);
+          } else if (size === 3) {
+            aiMove = getAIMove(board, difficulty);
+          } else {
+            aiMove = getAIMoveNxN(board, size, winLength, difficulty);
+          }
+        } catch {
+          aiMove = board.findIndex(cell => cell === null);
         }
         
-        if (aiMove !== -1) {
+        if (aiMove !== -1 && board[aiMove] === null) {
           soundSystem.playMove();
           setMoveHistory(prev => [
-            ...prev,
+            ...prev.slice(-39),
             { board: [...board], player: 'O', xQueue: [...xQueue], oQueue: [...oQueue] }
           ]);
 
@@ -193,10 +199,12 @@ const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, [isComputerTurn, board, xQueue, oQueue, difficulty, gameOver, size, winLength, isInfinity, doCheckWinner, doIsBoardFull]);
   
-  // Show result popup and play sound
+  // Show result popup and play sound (guarded against duplicate reports)
   useEffect(() => {
-    if (gameOver) {
+    if (gameOver && !resultReportedRef.current) {
       const timeout = setTimeout(() => {
+        if (resultReportedRef.current) return;
+        resultReportedRef.current = true;
         setShowResult(true);
         
         let result: 'win' | 'loss' | 'draw';

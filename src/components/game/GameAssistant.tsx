@@ -4,8 +4,8 @@ import { Send, Sparkles, Loader2, Copy, Check, ArrowLeft } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import ReactMarkdown from 'react-markdown';
 import { toast } from 'sonner';
-import { supabase } from '@/integrations/supabase/client';
-import { sanitizeTextInput } from '@/lib/resilience';
+import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
+import { sanitizeSafeUrl, sanitizeTextInput } from '@/lib/resilience';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -70,7 +70,31 @@ const ChatMessage = memo(({ msg }: { msg: Message }) => (
           : 'bg-secondary/20 text-foreground rounded-bl-sm prose prose-sm prose-invert max-w-none'
       }`}
     >
-      {msg.role === 'assistant' ? <ReactMarkdown>{msg.content}</ReactMarkdown> : msg.content}
+      {msg.role === 'assistant' ? (
+        <ReactMarkdown
+          urlTransform={(url) => sanitizeSafeUrl(url)}
+          components={{
+            a: ({ href, children }) => {
+              const safeHref = sanitizeSafeUrl(href);
+              if (!safeHref) return <span>{children}</span>;
+              return (
+                <a
+                  href={safeHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline text-primary"
+                >
+                  {children}
+                </a>
+              );
+            },
+          }}
+        >
+          {msg.content}
+        </ReactMarkdown>
+      ) : (
+        msg.content
+      )}
     </div>
     <CopyButton text={msg.content} />
   </div>
@@ -132,8 +156,22 @@ const GameAssistant: React.FC<GameAssistantProps> = ({ open, onClose }) => {
   }, [messages, isOpen]);
 
   const streamChat = async (userMessages: Message[]) => {
-    const { data: { session } } = await supabase.auth.getSession();
-    const authToken = session?.access_token || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    if (!isSupabaseConfigured || !import.meta.env.VITE_SUPABASE_URL) {
+      throw new Error('Assistant service unavailable');
+    }
+
+    let { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      await supabase.auth.signInAnonymously().catch(() => {});
+      const refreshed = await supabase.auth.getSession();
+      session = refreshed.data.session;
+    }
+
+    const authToken = session?.access_token;
+    if (!authToken) {
+      throw new Error('Authentication required');
+    }
+
     const apiMessages = userMessages.slice(-12).map(m => ({
       role: m.role,
       content: sanitizeTextInput(m.content, 1000),
@@ -158,8 +196,7 @@ const GameAssistant: React.FC<GameAssistantProps> = ({ open, onClose }) => {
     }
 
     if (!resp.ok || !resp.body) {
-      const errorData = await resp.json().catch(() => ({ error: 'Failed to get response' }));
-      throw new Error(errorData.error || 'Failed to start stream');
+      throw new Error('Failed to get response');
     }
 
     const reader = resp.body.getReader();

@@ -4,6 +4,7 @@ import { MessageCircle, Send, X, ChevronDown } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { getAuthUserId } from '@/lib/multiplayerStore';
 import { soundSystem } from '@/lib/soundSystem';
+import { sanitizeTextInput } from '@/lib/resilience';
 
 interface ChatMessage {
   id: string;
@@ -29,6 +30,7 @@ const ChatBox: React.FC<ChatBoxProps> = ({ roomCode, playerName }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const isOpenRef = useRef(isOpen);
   const currentPlayerIdRef = useRef<string | null>(null);
+  const lastSentAtRef = useRef(0);
 
   useEffect(() => {
     isOpenRef.current = isOpen;
@@ -104,16 +106,22 @@ const ChatBox: React.FC<ChatBoxProps> = ({ roomCode, playerName }) => {
   }, [isOpen]);
 
   const sendMessage = async () => {
-    const trimmedMessage = newMessage.trim();
-    if (!trimmedMessage || trimmedMessage.length > 200) return;
+    const cleanMessage = sanitizeTextInput(newMessage, 200);
+    const cleanRoomCode = roomCode.trim().toUpperCase();
+    const cleanPlayerName = sanitizeTextInput(playerName, 40) || 'Player';
+    const now = Date.now();
+
+    if (!cleanMessage || !currentPlayerId || !cleanRoomCode) return;
+    if (now - lastSentAtRef.current < 400) return;
+    lastSentAtRef.current = now;
 
     setNewMessage('');
     
     await supabase.from('chat_messages').insert({
-      room_code: roomCode,
-      player_id: currentPlayerId || '',
-      player_name: playerName,
-      message: trimmedMessage
+      room_code: cleanRoomCode,
+      player_id: currentPlayerId,
+      player_name: cleanPlayerName,
+      message: cleanMessage
     });
   };
 

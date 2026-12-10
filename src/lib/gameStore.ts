@@ -1,5 +1,6 @@
 // Game Store - LocalStorage based persistence
 import { calculateRankDelta, getCurrentSeasonInfo } from '@/lib/rankSystem';
+import { sanitizeTextInput } from '@/lib/resilience';
 
 export interface GameHistory {
   id: string;
@@ -288,9 +289,29 @@ const buildDailyMissions = (dateKey: string): DailyMission[] => {
   return picked;
 };
 
+const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+const VALID_THEMES = new Set(DEFAULT_STORE_ITEMS.filter((i) => i.type === 'board-theme' && i.theme).map((i) => i.theme as string));
+const VALID_SOUND_PACKS = new Set(DEFAULT_STORE_ITEMS.filter((i) => i.type === 'sound-pack' && i.soundPack).map((i) => i.soundPack as string));
+const VALID_AVATARS = new Set(DEFAULT_STORE_ITEMS.filter((i) => i.type === 'avatar' && i.avatar).map((i) => i.avatar as string));
+const MAX_LOCAL_COINS = 1_000_000;
+const MAX_LOCAL_STAT = 1_000_000;
+
+const clampNonNegativeInt = (val: unknown, fallback: number, max: number = MAX_LOCAL_STAT): number => {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.min(max, Math.max(0, Math.trunc(val)));
+};
+
 const generateReferralCode = (): string => {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let code = 'TTT-';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < 6; i++) {
+      code += chars.charAt(bytes[i] % chars.length);
+    }
+    return code;
+  }
   for (let i = 0; i < 6; i++) {
     code += chars.charAt(Math.floor(Math.random() * chars.length));
   }
@@ -298,57 +319,97 @@ const generateReferralCode = (): string => {
 };
 
 const STORAGE_KEY = 'tic-tac-toe-premium';
+let memoryFallbackState: GameState | null = null;
+
+function readStorageRaw(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
 
 export const getGameState = (): GameState => {
   const todayKey = getTodayKey();
   const season = getCurrentSeasonInfo();
-  const stored = localStorage.getItem(STORAGE_KEY);
+  const stored = readStorageRaw();
   if (stored) {
     try {
       const state = JSON.parse(stored);
-      // Merge stored items with new default items (to add new store items)
-      const existingItemIds = (state.storeItems || []).map((item: StoreItem) => item.id);
-      const newItems = DEFAULT_STORE_ITEMS.filter(item => !existingItemIds.includes(item.id));
-      const mergedStoreItems = [...(state.storeItems || []), ...newItems];
+      if (!state || typeof state !== 'object') {
+        throw new Error('Invalid state');
+      }
 
-      const storedSeasonId: string = state.seasonId ?? season.seasonId;
+      const rawStoreItems: StoreItem[] = Array.isArray(state.storeItems) ? state.storeItems : [];
+      const existingItemIds = rawStoreItems.map((item: StoreItem) => item.id);
+      const newItems = DEFAULT_STORE_ITEMS.filter(item => !existingItemIds.includes(item.id));
+      const mergedStoreItems = [...rawStoreItems, ...newItems];
+
+      const storedSeasonId: string = typeof state.seasonId === 'string' ? state.seasonId : season.seasonId;
       const seasonRolledOver = storedSeasonId !== season.seasonId;
-      const baseRp: number = typeof state.rankPoints === 'number' ? state.rankPoints : 900;
+      const baseRp: number = typeof state.rankPoints === 'number' && Number.isFinite(state.rankPoints) ? state.rankPoints : 900;
       const nextRp = seasonRolledOver ? Math.max(900, Math.round((baseRp + 1000) / 2)) : baseRp;
 
       const missionsFresh = state.dailyMissionsDate === todayKey && Array.isArray(state.dailyMissions) && state.dailyMissions.length > 0;
       const dailyMissions: DailyMission[] = missionsFresh ? state.dailyMissions : buildDailyMissions(todayKey);
 
+      const safeSession =
+        state.sessionWins &&
+        typeof state.sessionWins.player === 'number' &&
+        typeof state.sessionWins.opponent === 'number'
+          ? {
+              player: clampNonNegativeInt(state.sessionWins.player, 0, 10_000),
+              opponent: clampNonNegativeInt(state.sessionWins.opponent, 0, 10_000),
+            }
+          : { player: 0, opponent: 0 };
+
       const normalized: GameState = {
-        coins: state.coins ?? 100,
-        userName: state.userName ?? 'Player',
-        totalGames: state.totalGames ?? 0,
-        totalWins: state.totalWins ?? 0,
-        currentWinStreak: state.currentWinStreak ?? 0,
-        bestWinStreak: state.bestWinStreak ?? 0,
-        gameHistory: state.gameHistory ?? [],
+        coins: clampNonNegativeInt(state.coins, 100, MAX_LOCAL_COINS),
+        userName: typeof state.userName === 'string' && sanitizeTextInput(state.userName, 32)
+          ? sanitizeTextInput(state.userName, 32)
+          : 'Player',
+        totalGames: clampNonNegativeInt(state.totalGames, 0),
+        totalWins: clampNonNegativeInt(state.totalWins, 0),
+        currentWinStreak: clampNonNegativeInt(state.currentWinStreak, 0, 10_000),
+        bestWinStreak: clampNonNegativeInt(state.bestWinStreak, 0, 10_000),
+        gameHistory: Array.isArray(state.gameHistory) ? state.gameHistory.slice(0, 15) : [],
         storeItems: mergedStoreItems,
-        selectedXColor: state.selectedXColor ?? '#00FFFF',
-        selectedOColor: state.selectedOColor ?? '#FF1493',
-        selectedTheme: state.selectedTheme ?? 'default',
-        selectedSoundPack: state.selectedSoundPack ?? 'default',
-        selectedAvatar: state.selectedAvatar ?? '👤',
-        tasks: state.tasks ?? DEFAULT_TASKS,
-        lastDailyBonus: state.lastDailyBonus ?? null,
-        loginStreak: typeof state.loginStreak === 'number' ? state.loginStreak : 0,
-        lastStreakDate: state.lastStreakDate ?? null,
+        selectedXColor: typeof state.selectedXColor === 'string' && HEX_COLOR_REGEX.test(state.selectedXColor)
+          ? state.selectedXColor
+          : '#00FFFF',
+        selectedOColor: typeof state.selectedOColor === 'string' && HEX_COLOR_REGEX.test(state.selectedOColor)
+          ? state.selectedOColor
+          : '#FF1493',
+        selectedTheme: typeof state.selectedTheme === 'string' && VALID_THEMES.has(state.selectedTheme)
+          ? state.selectedTheme
+          : 'default',
+        selectedSoundPack: typeof state.selectedSoundPack === 'string' && VALID_SOUND_PACKS.has(state.selectedSoundPack)
+          ? state.selectedSoundPack
+          : 'default',
+        selectedAvatar: typeof state.selectedAvatar === 'string' && VALID_AVATARS.has(state.selectedAvatar)
+          ? state.selectedAvatar
+          : '👤',
+        tasks: Array.isArray(state.tasks) && state.tasks.length > 0 ? state.tasks : DEFAULT_TASKS.map(t => ({ ...t })),
+        lastDailyBonus: typeof state.lastDailyBonus === 'string' ? state.lastDailyBonus.slice(0, 40) : null,
+        loginStreak: clampNonNegativeInt(state.loginStreak, 0, 7),
+        lastStreakDate: typeof state.lastStreakDate === 'string' ? state.lastStreakDate.slice(0, 20) : null,
         dailyMissionsDate: todayKey,
         dailyMissions,
-        rankPoints: nextRp,
+        rankPoints: clampNonNegativeInt(nextRp, 900, 100_000),
         seasonId: season.seasonId,
-        seasonWins: seasonRolledOver ? 0 : (state.seasonWins ?? 0),
-        seasonGames: seasonRolledOver ? 0 : (state.seasonGames ?? 0),
-        referralCode: state.referralCode ?? generateReferralCode(),
-        referralCount: state.referralCount ?? 0,
-        redeemedReferralCode: state.redeemedReferralCode ?? null,
-        sessionWins: state.sessionWins ?? { player: 0, opponent: 0 },
+        seasonWins: seasonRolledOver ? 0 : clampNonNegativeInt(state.seasonWins, 0),
+        seasonGames: seasonRolledOver ? 0 : clampNonNegativeInt(state.seasonGames, 0),
+        referralCode: typeof state.referralCode === 'string' && /^TTT-[A-Z0-9]{6}$/.test(state.referralCode)
+          ? state.referralCode
+          : generateReferralCode(),
+        referralCount: clampNonNegativeInt(state.referralCount, 0, 10_000),
+        redeemedReferralCode: typeof state.redeemedReferralCode === 'string' && /^TTT-[A-Z0-9]{6}$/.test(state.redeemedReferralCode)
+          ? state.redeemedReferralCode
+          : null,
+        sessionWins: safeSession,
       };
 
+      memoryFallbackState = normalized;
       if (!missionsFresh || seasonRolledOver || typeof state.rankPoints !== 'number') {
         saveGameState(normalized);
       }
@@ -358,6 +419,10 @@ export const getGameState = (): GameState => {
     }
   }
   
+  if (memoryFallbackState) {
+    return memoryFallbackState;
+  }
+
   const fresh: GameState = {
     coins: 100,
     userName: 'Player',
@@ -366,13 +431,13 @@ export const getGameState = (): GameState => {
     currentWinStreak: 0,
     bestWinStreak: 0,
     gameHistory: [],
-    storeItems: DEFAULT_STORE_ITEMS,
+    storeItems: DEFAULT_STORE_ITEMS.map(item => ({ ...item })),
     selectedXColor: '#00FFFF',
     selectedOColor: '#FF1493',
     selectedTheme: 'default',
     selectedSoundPack: 'default',
     selectedAvatar: '👤',
-    tasks: DEFAULT_TASKS,
+    tasks: DEFAULT_TASKS.map(t => ({ ...t })),
     lastDailyBonus: null,
     loginStreak: 0,
     lastStreakDate: null,
@@ -387,6 +452,7 @@ export const getGameState = (): GameState => {
     redeemedReferralCode: null,
     sessionWins: { player: 0, opponent: 0 },
   };
+  memoryFallbackState = fresh;
   saveGameState(fresh);
   return fresh;
 };
@@ -410,27 +476,38 @@ export const resetSessionWins = (): GameState => {
 };
 
 export const saveGameState = (state: GameState): void => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  memoryFallbackState = state;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // Keep playing seamlessly using in-memory fallback when storage is full or restricted
+  }
 };
 
 export const addCoins = (amount: number): GameState => {
   const state = getGameState();
-  state.coins += amount;
+  if (!Number.isFinite(amount) || amount <= 0) return state;
+  state.coins = Math.min(MAX_LOCAL_COINS, state.coins + Math.trunc(amount));
   saveGameState(state);
   return state;
 };
 
 export const spendCoins = (amount: number): GameState | null => {
   const state = getGameState();
-  if (state.coins < amount) return null;
-  state.coins -= amount;
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const cost = Math.trunc(amount);
+  if (state.coins < cost) return null;
+  state.coins -= cost;
   saveGameState(state);
   return state;
 };
 
 export const syncCoinsFromCloud = (cloudCoins: number): GameState => {
   const state = getGameState();
-  state.coins = Math.max(0, cloudCoins);
+  if (!Number.isFinite(cloudCoins)) return state;
+  state.coins = Math.min(MAX_LOCAL_COINS, Math.max(0, Math.trunc(cloudCoins)));
   saveGameState(state);
   return state;
 };
@@ -662,7 +739,9 @@ export const selectItem = (itemId: string): GameState | null => {
 
 export const updateUserName = (name: string): GameState => {
   const state = getGameState();
-  state.userName = name;
+  const cleanName = sanitizeTextInput(name, 32);
+  if (!cleanName) return state;
+  state.userName = cleanName;
   saveGameState(state);
   return state;
 };
@@ -670,12 +749,4 @@ export const updateUserName = (name: string): GameState => {
 export const claimDailyBonus = (): GameState | null => {
   const claimed = claimStreakReward();
   return claimed ? claimed.state : null;
-};
-
-export const simulateReferral = (): GameState => {
-  const state = getGameState();
-  state.referralCount++;
-  state.coins += 20;
-  saveGameState(state);
-  return state;
 };

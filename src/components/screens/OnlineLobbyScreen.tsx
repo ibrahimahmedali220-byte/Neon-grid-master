@@ -332,7 +332,7 @@ const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({ onBack, onRoomCre
                 style={{ borderColor: 'hsl(var(--primary))', boxShadow: '0 0 20px hsl(var(--primary) / 0.5)' }}
                 animate={{ scale: [1, 1.05, 1] }} transition={{ duration: 1.5, repeat: Infinity }}>
                 {myProfile?.avatar_url ? (
-                  <img src={myProfile.avatar_url} alt={playerName} className="w-full h-full object-cover" />
+                  <img src={myProfile.avatar_url} alt={playerName} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-2xl font-black font-orbitron"
                     style={{ background: 'linear-gradient(135deg, hsl(var(--primary) / 0.3), hsl(var(--primary) / 0.1))', color: 'hsl(var(--primary))' }}>

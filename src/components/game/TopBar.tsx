@@ -92,7 +92,7 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
    };
  
   return (
-    <div className="flex items-center justify-between p-4">
+    <header className="flex items-center justify-between p-4">
       {/* Store Button */}
       <button
         onClick={handleStoreClick}
@@ -164,6 +164,7 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
           <button
             onClick={() => setShowMusicPanel(!showMusicPanel)}
             className="absolute -bottom-1 -right-1 p-0.5 rounded-full bg-card border border-border hover:bg-muted transition-colors"
+            aria-label="Music volume and track settings"
           >
             <ChevronDown className={`w-3 h-3 text-muted-foreground transition-transform ${showMusicPanel ? 'rotate-180' : ''}`} />
           </button>
@@ -271,7 +272,7 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
           </AvatarFallback>
         </Avatar>
       </button>
-    </div>
+    </header>
   );
 };
 

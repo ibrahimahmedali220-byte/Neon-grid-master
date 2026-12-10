@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { RealtimeChannel } from "@supabase/supabase-js";
 import { generateWinningCombinations } from "@/lib/gameAI";
 import { generateSecureRoomCode, sanitizeTextInput } from "@/lib/resilience";
@@ -20,8 +20,13 @@ export interface GameMatch {
 
 // Get current authenticated user ID
 export const getAuthUserId = async (): Promise<string | null> => {
-  const { data: { user } } = await supabase.auth.getUser();
-  return user?.id || null;
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    return user?.id || null;
+  } catch {
+    return null;
+  }
 };
 
 // Generate a cryptographically random 6-character room code

@@ -1,5 +1,11 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { getCorsHeaders, logStructured, timingSafeEqual } from '../_shared/security.ts';
+import {
+  checkRateLimit,
+  getClientIp,
+  getCorsHeaders,
+  logStructured,
+  timingSafeEqual,
+} from '../_shared/security.ts';
 
 // Sample puzzles to seed - first 30
 const SEED_PUZZLES = [
@@ -44,13 +50,44 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders });
   }
 
+  if (req.method !== 'POST') {
+    return new Response(
+      JSON.stringify({ success: false, error: 'Method not allowed' }),
+      { status: 405, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+
+  // Per-IP brute-force protection on admin seed endpoint
+  const rate = checkRateLimit(`seed-ip:${getClientIp(req)}`, 5, 60_000);
+  if (!rate.allowed) {
+    return new Response(
+      JSON.stringify({ success: false, error: 'Too many requests' }),
+      {
+        status: 429,
+        headers: {
+          ...corsHeaders,
+          'Content-Type': 'application/json',
+          'Retry-After': String(rate.retryAfterSec),
+        },
+      }
+    );
+  }
+
   try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!supabaseUrl || !supabaseServiceKey) {
+      logStructured('error', 'seed_puzzles_misconfigured', { requestId });
+      return new Response(
+        JSON.stringify({ success: false, error: 'Service unavailable' }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const authHeader = req.headers.get('Authorization') || '';
     const expected = `Bearer ${supabaseServiceKey}`;
 
-    if (!supabaseServiceKey || !timingSafeEqual(authHeader, expected)) {
+    if (!timingSafeEqual(authHeader, expected)) {
       logStructured('warn', 'seed_puzzles_unauthorized', { requestId });
       return new Response(
         JSON.stringify({ success: false, error: 'Unauthorized' }),

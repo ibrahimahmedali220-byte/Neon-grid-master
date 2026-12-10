@@ -56,42 +56,48 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
     return () => { active = false; };
   }, [level]);
 
+  const isTimerActive = timeLeft !== null && timeLeft > 0 && !showResult;
+
   useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0 || showResult) return;
+    if (!isTimerActive) return;
     const interval = setInterval(() => {
       setTimeLeft(prev => {
         if (prev === null || prev <= 1) {
           clearInterval(interval);
-          handleTimeUp();
+          soundSystem.playError();
+          setShowResult('wrong');
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [timeLeft, showResult]);
-
-  const handleTimeUp = () => {
-    soundSystem.playError();
-    setShowResult('wrong');
-  };
+  }, [isTimerActive]);
 
   const handleSubmit = async () => {
     if (!puzzle || !userAnswer.trim() || isSubmitting) return;
     setIsSubmitting(true);
-    const result = await checkAnswer(puzzle.id, level, userAnswer);
-    setIsSubmitting(false);
-
-    if (result.correct) {
-      soundSystem.playWin();
-      setShowResult('correct');
-      setStreak(result.streak);
-      setCoinsEarned(result.coinsEarned);
-      onCoinsUpdate(coins + result.coinsEarned);
-      confetti({ particleCount: 80, spread: 60, origin: { y: 0.7 }, colors: ['#22d3ee', '#a855f7', '#ec4899', '#facc15'] });
-    } else {
-      soundSystem.playError();
-      setShowResult('wrong');
+    try {
+      const result = await checkAnswer(puzzle.id, level, userAnswer);
+      if (result.correct) {
+        soundSystem.playWin();
+        setShowResult('correct');
+        setStreak(result.streak);
+        setCoinsEarned(result.coinsEarned);
+        onCoinsUpdate(coins + result.coinsEarned);
+        try {
+          confetti({ particleCount: 80, spread: 60, origin: { y: 0.7 }, colors: ['#22d3ee', '#a855f7', '#ec4899', '#facc15'] });
+        } catch {
+          // Ignore canvas confetti errors on constrained devices
+        }
+      } else {
+        soundSystem.playError();
+        setShowResult('wrong');
+      }
+    } catch {
+      toast({ title: "Could not submit answer", description: "Please try again.", variant: "destructive" });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -121,15 +127,19 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
       return;
     }
     setUsingHint(true);
-    const result = await revealHint(level, nextHintNumber);
-    setUsingHint(false);
-
-    if (result.success && result.hint) {
-      soundSystem.playClick();
-      setRevealedHints(prev => [...prev, result.hint!]);
-      onCoinsUpdate(coins - nextHintCost);
-    } else {
-      toast({ title: "Hint unavailable", description: "Could not unlock hint.", variant: "destructive" });
+    try {
+      const result = await revealHint(level, nextHintNumber);
+      if (result.success && result.hint) {
+        soundSystem.playClick();
+        setRevealedHints(prev => [...prev, result.hint!]);
+        onCoinsUpdate(coins - nextHintCost);
+      } else {
+        toast({ title: "Hint unavailable", description: "Could not unlock hint.", variant: "destructive" });
+      }
+    } catch {
+      toast({ title: "Hint unavailable", description: "Please try again.", variant: "destructive" });
+    } finally {
+      setUsingHint(false);
     }
   };
 
@@ -138,12 +148,16 @@ const PuzzleGameScreen: React.FC<PuzzleGameScreenProps> = ({
       toast({ title: "Not enough coins!", description: `You need ${SKIP_COST} coins to skip.`, variant: "destructive" });
       return;
     }
-    const success = await skipLevel(level);
-    if (success) {
-      soundSystem.playClick();
-      onCoinsUpdate(coins - SKIP_COST);
-      toast({ title: "⏭️ Level Skipped", description: `Used ${SKIP_COST} coins to skip level ${level}.` });
-      onComplete(0, false);
+    try {
+      const success = await skipLevel(level);
+      if (success) {
+        soundSystem.playClick();
+        onCoinsUpdate(coins - SKIP_COST);
+        toast({ title: "⏭️ Level Skipped", description: `Used ${SKIP_COST} coins to skip level ${level}.` });
+        onComplete(0, false);
+      }
+    } catch {
+      toast({ title: "Skip unavailable", description: "Please try again.", variant: "destructive" });
     }
   };
 

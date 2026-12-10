@@ -7,6 +7,7 @@ import NeonButton from '@/components/game/NeonButton';
 import { useToast } from '@/hooks/use-toast';
 import type { BrainPuzzle } from '@/lib/puzzleStore';
 import type { Profile } from '@/lib/socialStore';
+import { sanitizeTextInput } from '@/lib/resilience';
 
 interface AdminPanelScreenProps {
   onBack: () => void;
@@ -72,23 +73,42 @@ const AdminPanelScreen: React.FC<AdminPanelScreenProps> = ({ onBack }) => {
   };
 
   const handleSave = async () => {
-    if (!form.question || !form.answer) {
+    const cleanQuestion = sanitizeTextInput(form.question, 500);
+    const cleanAnswer = sanitizeTextInput(form.answer, 200);
+    if (!cleanQuestion || !cleanAnswer) {
       toast({ title: 'Missing fields', description: 'Question and answer are required.', variant: 'destructive' });
       return;
     }
+
+    const ALLOWED_CATEGORIES = ['logic', 'math', 'visual', 'word', 'memory', 'pattern'];
+    const ALLOWED_DIFFICULTIES = ['easy', 'medium', 'hard', 'expert'];
+    const safeLevel = Math.min(1000, Math.max(1, Math.trunc(Number(form.level) || 1)));
+    const safeCoinsReward = Math.min(500, Math.max(0, Math.trunc(Number(form.coins_reward) || 10)));
+    const parsedTimer = form.timer_seconds ? Math.trunc(Number(form.timer_seconds)) : null;
+    const safeTimer = parsedTimer !== null && Number.isFinite(parsedTimer)
+      ? Math.min(600, Math.max(5, parsedTimer))
+      : null;
+    const safeOptions = form.options
+      ? form.options
+          .split(',')
+          .map((o) => sanitizeTextInput(o, 120))
+          .filter(Boolean)
+          .slice(0, 6)
+      : null;
+
     setLoading(true);
     const payload = {
-      level: form.level,
-      category: form.category,
-      question: form.question,
-      answer: form.answer,
-      options: form.options ? form.options.split(',').map(o => o.trim()) : null,
-      hint1: form.hint1 || null,
-      hint2: form.hint2 || null,
-      hint3: form.hint3 || null,
-      difficulty: form.difficulty,
-      timer_seconds: form.timer_seconds ? parseInt(form.timer_seconds) : null,
-      coins_reward: form.coins_reward,
+      level: safeLevel,
+      category: ALLOWED_CATEGORIES.includes(form.category) ? form.category : 'logic',
+      question: cleanQuestion,
+      answer: cleanAnswer,
+      options: safeOptions && safeOptions.length > 0 ? safeOptions : null,
+      hint1: sanitizeTextInput(form.hint1, 200) || null,
+      hint2: sanitizeTextInput(form.hint2, 200) || null,
+      hint3: sanitizeTextInput(form.hint3, 200) || null,
+      difficulty: ALLOWED_DIFFICULTIES.includes(form.difficulty) ? form.difficulty : 'easy',
+      timer_seconds: safeTimer,
+      coins_reward: safeCoinsReward,
     };
 
     let error;
@@ -100,7 +120,7 @@ const AdminPanelScreen: React.FC<AdminPanelScreenProps> = ({ onBack }) => {
     setLoading(false);
 
     if (error) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+      toast({ title: 'Error', description: 'Unable to save puzzle. Verify your admin permissions and level number.', variant: 'destructive' });
     } else {
       toast({ title: '✅ Saved!', description: editingId ? 'Puzzle updated.' : 'Puzzle created.' });
       setShowForm(false);
@@ -124,7 +144,7 @@ const AdminPanelScreen: React.FC<AdminPanelScreenProps> = ({ onBack }) => {
   const handleDelete = async (id: string) => {
     const { error } = await supabase.from('brain_puzzles').delete().eq('id', id);
     if (error) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+      toast({ title: 'Error', description: 'Unable to delete puzzle.', variant: 'destructive' });
     } else {
       toast({ title: '🗑️ Deleted' });
       loadPuzzles();

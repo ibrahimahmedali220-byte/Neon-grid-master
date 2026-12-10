@@ -1,10 +1,11 @@
 // Progress Store - Level and Coin System with Backend Sync
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import { getGameState, syncCoinsFromCloud, type LeaderboardEntry } from '@/lib/gameStore';
 import {
   fetchWithResilience,
   generateIdempotencyKey,
   generateSecureRoomCode,
+  isValidUuid,
   sanitizeTextInput,
 } from '@/lib/resilience';
 
@@ -94,47 +95,49 @@ export const getCoinsForLevel = (level: number): number => {
 
 // Get or create user progress
 export const getUserProgress = async (): Promise<UserProgress | null> => {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return null;
 
-  const { data, error } = await supabase
-    .from('user_progress')
-    .select('*')
-    .eq('user_id', user.id)
-    .maybeSingle();
-
-  if (error && error.code !== 'PGRST116') {
-    console.error('Error fetching user progress:', error);
-    return null;
-  }
-
-  if (!data) {
-    // Create new progress entry
-    const { data: newProgress, error: insertError } = await supabase
+    const { data, error } = await supabase
       .from('user_progress')
-      .insert({
-        user_id: user.id,
-        current_level: 1,
-        level_progress: 0,
-        total_xp: 0,
-        coins: 100,
-        total_coins_earned: 100,
-        total_coins_spent: 0,
-        games_won: 0,
-        games_played: 0,
-      })
-      .select()
-      .single();
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
 
-    if (insertError) {
-      console.error('Error creating user progress:', insertError);
+    if (error && error.code !== 'PGRST116') {
       return null;
     }
 
-    return newProgress as UserProgress;
-  }
+    if (!data) {
+      const { data: newProgress, error: insertError } = await supabase
+        .from('user_progress')
+        .insert({
+          user_id: user.id,
+          current_level: 1,
+          level_progress: 0,
+          total_xp: 0,
+          coins: 100,
+          total_coins_earned: 100,
+          total_coins_spent: 0,
+          games_won: 0,
+          games_played: 0,
+        })
+        .select()
+        .single();
 
-  return data as UserProgress;
+      if (insertError) {
+        return null;
+      }
+
+      return newProgress as UserProgress;
+    }
+
+    return data as UserProgress;
+  } catch {
+    return null;
+  }
 };
 
 // Add XP and handle level up
@@ -206,22 +209,32 @@ export const addXp = async (xpAmount: number): Promise<{
   };
 };
 
-// Update coins with server edge function first and local sync
+// Update coins via server-verified Edge Function (blocks bypass when server rejects)
 export const updateCoins = async (
   amount: number,
   type: string,
   description: string,
   referenceId?: string
 ): Promise<UserProgress | null> => {
+  if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10000) {
+    return null;
+  }
+  if (referenceId !== undefined && !isValidUuid(referenceId)) {
+    return null;
+  }
+
   const progress = await getUserProgress();
   if (!progress) return null;
 
   const newBalance = progress.coins + amount;
   if (newBalance < 0) return null; // Prevent negative balance
 
-  const idempotencyKey = generateIdempotencyKey(type);
+  const deterministicKey = referenceId && ['challenge_entry', 'challenge_win', 'challenge_refund'].includes(type)
+    ? `${type}:${referenceId}:${progress.user_id}`
+    : generateIdempotencyKey(type);
 
-  // Try server-side edge function first with timeout, backoff retries & idempotency key
+  // Server-side edge function is the authoritative path for all coin mutations
+  let edgeFunctionUnavailable = false;
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.access_token && import.meta.env.VITE_SUPABASE_URL) {
@@ -243,7 +256,7 @@ export const updateCoins = async (
             type,
             description: sanitizeTextInput(description, 200),
             matchId: referenceId,
-            idempotencyKey,
+            idempotencyKey: deterministicKey,
           }),
         }
       );
@@ -260,9 +273,23 @@ export const updateCoins = async (
           };
         }
       }
+
+      // If the server explicitly rejected the request (4xx except 404), do NOT bypass it with direct writes
+      if (resp.status >= 400 && resp.status < 500 && resp.status !== 404) {
+        return null;
+      }
+      edgeFunctionUnavailable = true;
+    } else {
+      edgeFunctionUnavailable = true;
     }
   } catch {
-    // Fall back to direct update if edge function is unreachable
+    edgeFunctionUnavailable = true;
+  }
+
+  // Only allow direct DB deduction fallback if Edge Function is not deployed yet;
+  // direct coin awards are blocked by DB trigger when migrations are applied.
+  if (!edgeFunctionUnavailable || amount > 0) {
+    return null;
   }
 
   const updateData: Partial<UserProgress> = {
@@ -279,49 +306,20 @@ export const updateCoins = async (
     .from('user_progress')
     .update(updateData)
     .eq('user_id', progress.user_id)
+    .eq('coins', progress.coins)
     .select()
     .single();
 
   if (error) {
-    console.error('Error updating coins:', error);
     return null;
   }
-
-  // Log transaction
-  await logCoinTransaction(
-    progress.user_id,
-    amount,
-    type,
-    referenceId || null,
-    description,
-    progress.coins,
-    newBalance
-  );
 
   syncCoinsFromCloud(newBalance);
   return data as UserProgress;
 };
 
-// Log coin transaction
-const logCoinTransaction = async (
-  userId: string,
-  amount: number,
-  type: string,
-  referenceId: string | null,
-  description: string,
-  balanceBefore: number,
-  balanceAfter: number
-) => {
-  await supabase.from('coin_transactions').insert({
-    user_id: userId,
-    amount,
-    transaction_type: type,
-    reference_id: referenceId,
-    description,
-    balance_before: balanceBefore,
-    balance_after: balanceAfter,
-  });
-};
+// Client-side direct coin_transactions inserts are intentionally removed;
+// audit logs are written atomically by the server Edge Function / DB RPC.
 
 // Record game result and add XP
 export const recordGameResult = async (
@@ -555,6 +553,8 @@ export const distributeChallengeWinnings = async (
 };
 
 export const refundChallenge = async (matchId: string): Promise<boolean> => {
+  if (!isValidUuid(matchId)) return false;
+
   const { data: match } = await supabase
     .from('challenge_matches')
     .select('*')
@@ -562,24 +562,26 @@ export const refundChallenge = async (matchId: string): Promise<boolean> => {
     .single();
 
   if (!match || match.coins_distributed) return false;
+  if (match.status === 'completed' && match.winner && match.winner !== 'draw') return false;
 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return false;
 
-  // Refund based on who paid
   const isPlayerX = match.player_x_id === user.id;
+  const isPlayerO = match.player_o_id === user.id;
+  if (!isPlayerX && !isPlayerO) return false;
+
   const hasPaid = isPlayerX ? match.player_x_paid : match.player_o_paid;
+  if (!hasPaid) return false;
 
-  if (hasPaid) {
-    await updateCoins(
-      match.entry_fee,
-      'challenge_refund',
-      `Refund for cancelled ${match.tier} challenge`,
-      matchId
-    );
-  }
+  const refunded = await updateCoins(
+    match.entry_fee,
+    'challenge_refund',
+    `Refund for cancelled ${match.tier} challenge`,
+    matchId
+  );
 
-  return true;
+  return Boolean(refunded);
 };
 
 export const getAvailableChallenges = async (
@@ -641,9 +643,21 @@ export const getChallengeMatchById = async (matchId: string): Promise<ChallengeM
 // Fetch real player leaderboard from Supabase (puzzle_leaderboard + profiles + current user)
 export const fetchRealLeaderboard = async (): Promise<LeaderboardEntry[]> => {
   const localState = getGameState();
-  const { data: { user } } = await supabase.auth.getUser();
+  if (!isSupabaseConfigured) {
+    return [
+      {
+        id: 'current',
+        name: localState.userName,
+        winStreak: localState.bestWinStreak,
+        totalWins: localState.totalWins,
+        rankPoints: localState.rankPoints,
+        isCurrentUser: true,
+      },
+    ];
+  }
 
   try {
+    const { data: { user } } = await supabase.auth.getUser();
     const { data: puzzleRows } = await supabase
       .from('puzzle_leaderboard')
       .select('user_id, username, best_streak, total_completed')

@@ -1,9 +1,9 @@
-// Shared Edge Function Security Utilities: Strict CORS, Sliding-Window Rate Limiting & Structured Logs
+// Shared Edge Function Security Utilities: Strict CORS, Sliding-Window Rate Limiting, Safe JSON Body Parsing & Structured Logs
 
 const DEFAULT_ALLOWED_HOST_PATTERNS = [
   /^https:\/\/[a-z0-9-]+\.run\.app$/i,
-  /^https:\/\/[a-z0-9-]+\.lovable\.app$/i,
-  /^https:\/\/[a-z0-9-]+\.lovableproject\.com$/i,
+  /^https:\/\/[a-z0-9-]+\.vercel\.app$/i,
+  /^https:\/\/([a-z0-9-]+\.)*crazygames\.(com|eu)$/i,
   /^http:\/\/localhost(:\d+)?$/i,
   /^http:\/\/127\.0\.0\.1(:\d+)?$/i,
 ];
@@ -39,6 +39,51 @@ export const getCorsHeaders = (req: Request): Record<string, string> => {
   }
 
   return headers;
+};
+
+export const getClientIp = (req: Request): string => {
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp.slice(0, 64);
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 64);
+  return "unknown";
+};
+
+export const readJsonBodyWithLimit = async <T = unknown>(
+  req: Request,
+  maxBytes: number
+): Promise<{ ok: true; data: T } | { ok: false; status: 400 | 413; error: string }> => {
+  const contentLength = Number(req.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    return { ok: false, status: 413, error: "Payload too large" };
+  }
+
+  let rawText: string;
+  try {
+    rawText = await req.text();
+  } catch {
+    return { ok: false, status: 400, error: "Unable to read request body" };
+  }
+
+  const byteLen = new TextEncoder().encode(rawText).length;
+  if (byteLen > maxBytes) {
+    return { ok: false, status: 413, error: "Payload too large" };
+  }
+
+  try {
+    const data = JSON.parse(rawText) as T;
+    if (data === null || typeof data !== "object") {
+      return { ok: false, status: 400, error: "Invalid JSON payload" };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, status: 400, error: "Malformed JSON payload" };
+  }
 };
 
 // Sliding-window in-memory rate limiter per user/IP key

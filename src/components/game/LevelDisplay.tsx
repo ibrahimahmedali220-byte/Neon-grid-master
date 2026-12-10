@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Star, TrendingUp, Zap } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
+import { isSupabaseConfigured } from '@/integrations/supabase/client';
 import { 
   getUserProgress, 
   getXpForLevel, 
@@ -22,28 +23,45 @@ const LevelDisplay: React.FC<LevelDisplayProps> = ({
 }) => {
   const [progress, setProgress] = useState<UserProgress | null>(null);
   const [showLevelUp, setShowLevelUp] = useState(false);
-  const [prevLevel, setPrevLevel] = useState(1);
+  const prevLevelRef = useRef(0);
+  const onLevelUpRef = useRef(onLevelUp);
 
   useEffect(() => {
+    onLevelUpRef.current = onLevelUp;
+  }, [onLevelUp]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    let active = true;
+    let levelUpTimer: ReturnType<typeof setTimeout> | null = null;
+
     const loadProgress = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const data = await getUserProgress();
-      if (data) {
-        if (prevLevel > 0 && data.current_level > prevLevel) {
-          setShowLevelUp(true);
-          onLevelUp?.(data.current_level);
-          setTimeout(() => setShowLevelUp(false), 3000);
-        }
-        setPrevLevel(data.current_level);
-        setProgress(data);
+      if (!active || !data) return;
+
+      if (prevLevelRef.current > 0 && data.current_level > prevLevelRef.current) {
+        setShowLevelUp(true);
+        onLevelUpRef.current?.(data.current_level);
+        if (levelUpTimer) clearTimeout(levelUpTimer);
+        levelUpTimer = setTimeout(() => {
+          if (active) setShowLevelUp(false);
+        }, 3000);
       }
+      prevLevelRef.current = data.current_level;
+      setProgress(data);
     };
 
     loadProgress();
-    
-    // Poll for updates
-    const interval = setInterval(loadProgress, 5000);
-    return () => clearInterval(interval);
-  }, [prevLevel, onLevelUp]);
+
+    const interval = setInterval(loadProgress, 15000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      if (levelUpTimer) clearTimeout(levelUpTimer);
+    };
+  }, []);
 
   if (!progress) return null;
 

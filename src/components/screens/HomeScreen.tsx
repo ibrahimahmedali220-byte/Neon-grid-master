@@ -69,7 +69,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
       />
       
 
-      <div className="flex-1 flex flex-col items-center justify-center px-4 py-2 sm:py-8">
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-2 sm:py-8">
         {/* Game Logo */}
         <div className="mb-3 sm:mb-6 text-center slide-up">
           <h1 className="font-orbitron text-3xl sm:text-5xl md:text-6xl font-black mb-1 sm:mb-2">
@@ -170,12 +170,12 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           <span className="flex items-center gap-1">🌐 Online</span>
           <span className="flex items-center gap-1">🧠 500+ Puzzles</span>
         </div>
-      </div>
+      </main>
       
       {/* Footer */}
-      <div className="text-center py-2 sm:py-4 text-muted-foreground text-xs sm:text-sm">
+      <footer className="text-center py-2 sm:py-4 text-muted-foreground text-xs sm:text-sm">
         <p>Tic Tac Toe Premium • Neon Edition</p>
-      </div>
+      </footer>
     </div>
   );
 };

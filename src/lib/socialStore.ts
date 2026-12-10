@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, isSupabaseConfigured } from "@/integrations/supabase/client";
 import { isValidUuid, sanitizeSafeUrl, sanitizeSearchQuery, sanitizeTextInput } from "@/lib/resilience";
 
 export interface Profile {
@@ -49,8 +49,13 @@ const normalizeProfile = (profile: Profile): Profile => ({
 
 // Get current user ID
 export const getCurrentUserId = async (): Promise<string | null> => {
-  const { data: { user } } = await supabase.auth.getUser();
-  return user?.id || null;
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    return user?.id || null;
+  } catch {
+    return null;
+  }
 };
 
 // Batch-fetch profiles by user IDs to avoid N+1 queries

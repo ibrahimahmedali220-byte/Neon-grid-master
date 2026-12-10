@@ -28,6 +28,7 @@ import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { voiceChat } from '@/lib/voiceChat';
 import VideoCallOverlay from '../game/VideoCallOverlay';
+import { sanitizeTextInput } from '@/lib/resilience';
 
 const REACTION_EMOJIS = ['🔥', '👏', '😂', '😱', '💪', '🎯'];
 
@@ -230,8 +231,10 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
 
     reactionChannel
       .on('broadcast', { event: 'reaction' }, ({ payload }) => {
-        if (!payload || typeof payload.emoji !== 'string') return;
-        const sender = typeof payload.senderName === 'string' ? payload.senderName : 'Opponent';
+        if (!payload || typeof payload.emoji !== 'string' || !REACTION_EMOJIS.includes(payload.emoji)) return;
+        const sender = typeof payload.senderName === 'string'
+          ? sanitizeTextInput(payload.senderName, 32) || 'Opponent'
+          : 'Opponent';
         pushFloatingReaction(payload.emoji, sender, false);
         soundSystem.playClick();
       })
@@ -457,7 +460,13 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
           <div className="w-10 h-10 rounded-full overflow-hidden border-2"
             style={{ borderColor: 'hsl(var(--primary))', boxShadow: match.current_turn === 'X' ? '0 0 12px hsl(var(--primary) / 0.5)' : 'none' }}>
             {(isHost ? myProfile?.avatar_url : opponentProfile?.avatar_url) ? (
-              <img src={(isHost ? myProfile?.avatar_url : opponentProfile?.avatar_url) || ''} className="w-full h-full object-cover" />
+              <img
+                src={(isHost ? myProfile?.avatar_url : opponentProfile?.avatar_url) || ''}
+                alt={match.player_x_name}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover"
+              />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-sm font-bold font-orbitron"
                 style={{ background: 'hsl(var(--primary) / 0.2)', color: 'hsl(var(--primary))' }}>
@@ -487,7 +496,13 @@ const OnlineGameScreen: React.FC<OnlineGameScreenProps> = ({
           <div className="w-10 h-10 rounded-full overflow-hidden border-2"
             style={{ borderColor: 'hsl(var(--secondary))', boxShadow: match.current_turn === 'O' ? '0 0 12px hsl(var(--secondary) / 0.5)' : 'none' }}>
             {(!isHost ? myProfile?.avatar_url : opponentProfile?.avatar_url) ? (
-              <img src={(!isHost ? myProfile?.avatar_url : opponentProfile?.avatar_url) || ''} className="w-full h-full object-cover" />
+              <img
+                src={(!isHost ? myProfile?.avatar_url : opponentProfile?.avatar_url) || ''}
+                alt={match.player_o_name || 'Opponent'}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover"
+              />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-sm font-bold font-orbitron"
                 style={{ background: 'hsl(var(--secondary) / 0.2)', color: 'hsl(var(--secondary))' }}>

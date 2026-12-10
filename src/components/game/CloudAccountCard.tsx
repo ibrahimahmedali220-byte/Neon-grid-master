@@ -107,9 +107,12 @@ export const CloudAccountCard: React.FC<CloudAccountCardProps> = ({
       setShowAuthForm(false);
       setPassword('');
       await refreshAuthState();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Authentication failed';
-      toast.error(msg);
+    } catch {
+      toast.error(
+        authMode === 'signin'
+          ? 'Invalid email or password. Please try again.'
+          : 'Could not save account. Please check your details and try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -122,16 +125,14 @@ export const CloudAccountCard: React.FC<CloudAccountCardProps> = ({
     }
     setSubmitting(true);
     try {
+      const safeOrigin = /^https?:\/\//i.test(window.location.origin) ? window.location.origin : undefined;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: {
-          redirectTo: window.location.origin,
-        },
+        options: safeOrigin ? { redirectTo: safeOrigin } : undefined,
       });
       if (error) throw error;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in unavailable';
-      toast.error(msg);
+    } catch {
+      toast.error('Google sign-in is currently unavailable. Please try again.');
       setSubmitting(false);
     }
   };

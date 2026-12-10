@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Home, Coins, AlertTriangle } from 'lucide-react';
 import GameBoard from '../game/GameBoard';
@@ -39,6 +39,8 @@ const ChallengeGameScreen: React.FC<ChallengeGameScreenProps> = ({
   const [isMyTurn, setIsMyTurn] = useState(false);
   const [coinsWon, setCoinsWon] = useState(0);
   const [winningLine, setWinningLine] = useState<number[] | null>(null);
+  const refundRequestedRef = useRef(false);
+  const moveInFlightRef = useRef(false);
 
   const playerSymbol: Player = isHost ? 'X' : 'O';
   const tier = CHALLENGE_TIERS.find(t => t.id === match.tier);
@@ -92,7 +94,10 @@ const ChallengeGameScreen: React.FC<ChallengeGameScreenProps> = ({
           soundSystem.playWin();
         } else if (isDraw) {
           soundSystem.playDraw();
-          refundChallenge(updatedMatch.id);
+          if (!refundRequestedRef.current) {
+            refundRequestedRef.current = true;
+            refundChallenge(updatedMatch.id);
+          }
         } else {
           soundSystem.playLose();
         }
@@ -118,57 +123,72 @@ const ChallengeGameScreen: React.FC<ChallengeGameScreenProps> = ({
 
   // Handle cell click
   const handleCellClick = async (index: number) => {
-    if (!isMyTurn || board[index] || match.status !== 'playing') return;
+    if (!isMyTurn || board[index] || match.status !== 'playing' || moveInFlightRef.current) return;
+    moveInFlightRef.current = true;
 
-    soundSystem.playMove();
+    try {
+      soundSystem.playMove();
 
-    const newBoard = [...board] as Board;
-    newBoard[index] = playerSymbol;
-    
-    const boardStrings = newBoard.map(cell => cell || '');
-    const { winner, line } = checkWinnerWithLine(newBoard);
-    const nextTurn = playerSymbol === 'X' ? 'O' : 'X';
+      const newBoard = [...board] as Board;
+      newBoard[index] = playerSymbol;
+      
+      const boardStrings = newBoard.map(cell => cell || '');
+      const { winner, line } = checkWinnerWithLine(newBoard);
+      const nextTurn = playerSymbol === 'X' ? 'O' : 'X';
 
-    if (line) {
-      setWinningLine(line);
-    }
-
-    // Update match in database
-    const updateData: Record<string, unknown> = {
-      board: boardStrings,
-      current_turn: nextTurn,
-    };
-
-    if (winner) {
-      updateData.status = 'completed';
-      updateData.winner = winner;
-    }
-
-    await supabase
-      .from('challenge_matches')
-      .update(updateData)
-      .eq('id', match.id);
-
-    // Distribute winnings after match status/winner is saved
-    if (winner === playerSymbol) {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        await distributeChallengeWinnings(
-          match.id, 
-          user.id, 
-          isHost ? match.player_x_name : match.player_o_name || ''
-        );
+      if (line) {
+        setWinningLine(line);
       }
-    }
 
-    setBoard(newBoard);
+      // Update match in database with turn/status guard
+      const updateData: Record<string, unknown> = {
+        board: boardStrings,
+        current_turn: nextTurn,
+      };
+
+      if (winner) {
+        updateData.status = 'completed';
+        updateData.winner = winner;
+      }
+
+      const { data: updatedRows, error } = await supabase
+        .from('challenge_matches')
+        .update(updateData)
+        .eq('id', match.id)
+        .eq('status', 'playing')
+        .eq('current_turn', playerSymbol)
+        .select('id');
+
+      if (error || !updatedRows || updatedRows.length === 0) {
+        return;
+      }
+
+      // Distribute winnings after match status/winner is saved
+      if (winner === playerSymbol) {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          await distributeChallengeWinnings(
+            match.id, 
+            user.id, 
+            isHost ? match.player_x_name : match.player_o_name || ''
+          );
+        }
+      }
+
+      setBoard(newBoard);
+    } finally {
+      moveInFlightRef.current = false;
+    }
   };
 
   // Handle disconnect/refund
   const handleLeave = async () => {
-    if (match.status === 'waiting' || match.status === 'ready') {
-      await refundChallenge(match.id);
-      toast.success('Entry fee refunded');
+    if ((match.status === 'waiting' || match.status === 'ready') && !refundRequestedRef.current) {
+      refundRequestedRef.current = true;
+      const refunded = await refundChallenge(match.id);
+      if (refunded) {
+        toast.success('Entry fee refunded');
+      }
     }
     onBack();
   };

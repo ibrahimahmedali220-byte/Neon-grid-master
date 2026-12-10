@@ -1,25 +1,26 @@
-import React, { useState, useCallback, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useCallback, useEffect, Suspense } from 'react';
 import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
+import { lazyWithRetry } from '@/lib/lazyWithRetry';
 import LoadingScreen from '@/components/screens/LoadingScreen';
 import HomeScreen from '@/components/screens/HomeScreen';
 import AchievementPopup from '@/components/game/AchievementPopup';
 import LevelUpPopup from '@/components/game/LevelUpPopup';
 
 
-// Lazy load heavy screens
-const ModeSelectScreen = lazy(() => import('@/components/screens/ModeSelectScreen'));
-const DifficultyScreen = lazy(() => import('@/components/screens/DifficultyScreen'));
-const GameScreen = lazy(() => import('@/components/screens/GameScreen'));
-const ProfileScreen = lazy(() => import('@/components/screens/ProfileScreen'));
-const StoreScreen = lazy(() => import('@/components/screens/StoreScreen'));
-const LeaderboardScreen = lazy(() => import('@/components/screens/LeaderboardScreen'));
-const OnlineLobbyScreen = lazy(() => import('@/components/screens/OnlineLobbyScreen'));
-const OnlineGameScreen = lazy(() => import('@/components/screens/OnlineGameScreen'));
-const SettingsScreen = lazy(() => import('@/components/screens/SettingsScreen'));
-const ChallengeGameScreen = lazy(() => import('@/components/screens/ChallengeGameScreen'));
-const BoardSizeScreen = lazy(() => import('@/components/screens/BoardSizeScreen'));
-const ChallengeBoard = lazy(() => import('@/components/game/ChallengeBoard'));
-const BrainMasterController = lazy(() => import('@/components/brain/BrainMasterController'));
+// Lazy load heavy screens with automatic retry & stale-chunk recovery
+const ModeSelectScreen = lazyWithRetry(() => import('@/components/screens/ModeSelectScreen'));
+const DifficultyScreen = lazyWithRetry(() => import('@/components/screens/DifficultyScreen'));
+const GameScreen = lazyWithRetry(() => import('@/components/screens/GameScreen'));
+const ProfileScreen = lazyWithRetry(() => import('@/components/screens/ProfileScreen'));
+const StoreScreen = lazyWithRetry(() => import('@/components/screens/StoreScreen'));
+const LeaderboardScreen = lazyWithRetry(() => import('@/components/screens/LeaderboardScreen'));
+const OnlineLobbyScreen = lazyWithRetry(() => import('@/components/screens/OnlineLobbyScreen'));
+const OnlineGameScreen = lazyWithRetry(() => import('@/components/screens/OnlineGameScreen'));
+const SettingsScreen = lazyWithRetry(() => import('@/components/screens/SettingsScreen'));
+const ChallengeGameScreen = lazyWithRetry(() => import('@/components/screens/ChallengeGameScreen'));
+const BoardSizeScreen = lazyWithRetry(() => import('@/components/screens/BoardSizeScreen'));
+const ChallengeBoard = lazyWithRetry(() => import('@/components/game/ChallengeBoard'));
+const BrainMasterController = lazyWithRetry(() => import('@/components/brain/BrainMasterController'));
 
 import { type GameMode } from '@/components/screens/ModeSelectScreen';
 import { type BoardSize } from '@/components/screens/BoardSizeScreen';
@@ -43,6 +44,25 @@ import { soundSystem } from '@/lib/soundSystem';
 import { checkAchievements, getUserAchievements, saveAchievement, type Achievement, type AchievementStats } from '@/lib/achievements';
 import type { Difficulty } from '@/lib/gameAI';
 import type { GameMatch } from '@/lib/multiplayerStore';
+import { syncDocumentSeo } from '@/lib/seo';
+
+const SCREEN_TITLES: Record<Screen, string> = {
+  loading: 'Neon Grid Master – Free Tic Tac Toe Online & Brain Games',
+  home: 'Neon Grid Master – Free Tic Tac Toe Online & Brain Games',
+  'mode-select': 'Select Game Mode – Neon Grid Master',
+  'board-size': 'Choose Board Size – Neon Grid Master',
+  difficulty: 'Choose AI Difficulty – Neon Grid Master',
+  game: 'Play Tic Tac Toe – Neon Grid Master',
+  profile: 'Player Profile & Daily Missions – Neon Grid Master',
+  store: 'Neon Store & Themes – Neon Grid Master',
+  leaderboard: 'Ranked Leaderboard – Neon Grid Master',
+  'online-lobby': 'Online Multiplayer Lobby – Neon Grid Master',
+  'online-game': 'Online Match – Neon Grid Master',
+  settings: 'Settings – Neon Grid Master',
+  'challenge-board': 'Coin Challenge Board – Neon Grid Master',
+  'challenge-game': 'Coin Challenge Match – Neon Grid Master',
+  'brain-master': 'Brain Master 500+ Puzzles – Neon Grid Master',
+};
 
 type Screen = 'loading' | 'home' | 'mode-select' | 'board-size' | 'difficulty' | 'game' | 'profile' | 'store' | 'leaderboard' | 'online-lobby' | 'online-game' | 'settings' | 'challenge-board' | 'challenge-game' | 'brain-master';
 
@@ -135,6 +155,14 @@ const Index: React.FC = () => {
       soundSystem.setSoundPack(gameState.selectedSoundPack);
     }
   }, [gameState.selectedSoundPack]);
+
+  // Sync canonical URL, OpenGraph URL, robots, and page title
+  useEffect(() => {
+    syncDocumentSeo({
+      title: SCREEN_TITLES[currentScreen],
+      noindex: false,
+    });
+  }, [currentScreen]);
 
   const handleLoadingComplete = useCallback(() => {
     setCurrentScreen('home');
