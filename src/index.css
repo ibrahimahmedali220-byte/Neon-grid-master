@@ -1,0 +1,304 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 20% 4%;
+    --foreground: 180 100% 95%;
+
+    --card: 240 20% 8%;
+    --card-foreground: 180 100% 95%;
+
+    --popover: 240 20% 6%;
+    --popover-foreground: 180 100% 95%;
+
+    --primary: 180 100% 50%;
+    --primary-foreground: 240 20% 4%;
+
+    --secondary: 300 100% 60%;
+    --secondary-foreground: 240 20% 4%;
+
+    --muted: 240 15% 15%;
+    --muted-foreground: 240 10% 60%;
+
+    --accent: 45 100% 50%;
+    --accent-foreground: 240 20% 4%;
+
+    --destructive: 0 80% 55%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 240 20% 20%;
+    --input: 240 20% 15%;
+    --ring: 180 100% 50%;
+
+    --radius: 1rem;
+
+    /* Neon Colors */
+    --neon-cyan: 180 100% 50%;
+    --neon-pink: 320 100% 60%;
+    --neon-purple: 280 100% 60%;
+    --neon-green: 150 100% 50%;
+    --neon-yellow: 50 100% 55%;
+    --neon-orange: 30 100% 55%;
+    --neon-blue: 220 100% 60%;
+
+    /* Glow Effects */
+    --glow-cyan: 0 0 20px hsl(180 100% 50% / 0.8), 0 0 40px hsl(180 100% 50% / 0.4), 0 0 60px hsl(180 100% 50% / 0.2);
+    --glow-pink: 0 0 20px hsl(320 100% 60% / 0.8), 0 0 40px hsl(320 100% 60% / 0.4), 0 0 60px hsl(320 100% 60% / 0.2);
+    --glow-purple: 0 0 20px hsl(280 100% 60% / 0.8), 0 0 40px hsl(280 100% 60% / 0.4);
+    --glow-yellow: 0 0 20px hsl(50 100% 55% / 0.8), 0 0 40px hsl(50 100% 55% / 0.4);
+
+    /* Glass Effect */
+    --glass-bg: hsl(240 20% 10% / 0.6);
+    --glass-border: hsl(180 100% 50% / 0.3);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-rajdhani antialiased;
+    background: 
+      radial-gradient(ellipse at 20% 20%, hsl(280 100% 60% / 0.15) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 80%, hsl(180 100% 50% / 0.1) 0%, transparent 50%),
+      radial-gradient(ellipse at 50% 50%, hsl(320 100% 60% / 0.05) 0%, transparent 70%),
+      hsl(240 20% 4%);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+@layer utilities {
+  .font-orbitron {
+    font-family: 'Orbitron', sans-serif;
+  }
+
+  .font-rajdhani {
+    font-family: 'Rajdhani', sans-serif;
+  }
+
+  /* Neon Text Effects */
+  .neon-text-cyan {
+    color: hsl(var(--neon-cyan));
+    text-shadow: var(--glow-cyan);
+  }
+
+  .neon-text-pink {
+    color: hsl(var(--neon-pink));
+    text-shadow: var(--glow-pink);
+  }
+
+  .neon-text-purple {
+    color: hsl(var(--neon-purple));
+    text-shadow: var(--glow-purple);
+  }
+
+  .neon-text-yellow {
+    color: hsl(var(--neon-yellow));
+    text-shadow: var(--glow-yellow);
+  }
+
+  /* Glass Card */
+  .glass-card {
+    background: var(--glass-bg);
+    backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border);
+    box-shadow: 
+      0 8px 32px hsl(0 0% 0% / 0.3),
+      inset 0 1px 0 hsl(180 100% 50% / 0.1);
+  }
+
+  /* Neon Border */
+  .neon-border-cyan {
+    border: 2px solid hsl(var(--neon-cyan));
+    box-shadow: 
+      0 0 10px hsl(180 100% 50% / 0.5),
+      inset 0 0 10px hsl(180 100% 50% / 0.1);
+  }
+
+  .neon-border-pink {
+    border: 2px solid hsl(var(--neon-pink));
+    box-shadow: 
+      0 0 10px hsl(320 100% 60% / 0.5),
+      inset 0 0 10px hsl(320 100% 60% / 0.1);
+  }
+
+  /* Pulse Animation */
+  .neon-pulse {
+    animation: neonPulse 2s ease-in-out infinite;
+  }
+
+  @keyframes neonPulse {
+    0%, 100% {
+      filter: brightness(1);
+    }
+    50% {
+      filter: brightness(1.3);
+    }
+  }
+
+  /* Float Animation */
+  .float-animation {
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  /* Glow Animation */
+  .glow-animation {
+    animation: glowPulse 2s ease-in-out infinite;
+  }
+
+  @keyframes glowPulse {
+    0%, 100% {
+      box-shadow: 0 0 20px hsl(180 100% 50% / 0.5);
+    }
+    50% {
+      box-shadow: 0 0 40px hsl(180 100% 50% / 0.8), 0 0 60px hsl(180 100% 50% / 0.4);
+    }
+  }
+
+  /* Coin Spin */
+  .coin-spin {
+    animation: coinSpin 1s ease-in-out;
+  }
+
+  @keyframes coinSpin {
+    0% {
+      transform: rotateY(0deg);
+    }
+    100% {
+      transform: rotateY(360deg);
+    }
+  }
+
+  /* Scale In */
+  .scale-in {
+    animation: scaleIn 0.3s ease-out forwards;
+  }
+
+  @keyframes scaleIn {
+    0% {
+      transform: scale(0.8);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  /* Slide Up */
+  .slide-up {
+    animation: slideUp 0.4s ease-out forwards;
+  }
+
+  @keyframes slideUp {
+    0% {
+      transform: translateY(30px);
+      opacity: 0;
+    }
+    100% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  /* Winning Line Animation */
+  .winning-line {
+    animation: winningGlow 0.5s ease-in-out infinite alternate;
+  }
+
+  @keyframes winningGlow {
+    0% {
+      filter: brightness(1) drop-shadow(0 0 10px currentColor);
+    }
+    100% {
+      filter: brightness(1.5) drop-shadow(0 0 25px currentColor);
+    }
+  }
+
+  /* Button Hover */
+  .btn-neon {
+    position: relative;
+    overflow: hidden;
+    transition: all 0.3s ease;
+  }
+
+  .btn-neon::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, hsl(180 100% 50% / 0.3), transparent);
+    transition: left 0.5s ease;
+  }
+
+  .btn-neon:hover::before {
+    left: 100%;
+  }
+
+  .btn-neon:active {
+    transform: scale(0.95);
+  }
+
+  /* Grid Lines */
+  .grid-lines {
+    background-image: 
+      linear-gradient(hsl(180 100% 50% / 0.1) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(180 100% 50% / 0.1) 1px, transparent 1px);
+    background-size: 50px 50px;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: hsl(240 20% 8%);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: hsl(180 100% 50% / 0.5);
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(180 100% 50% / 0.7);
+  }
+
+  /* Custom scrollbar for music panel */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: hsl(240 20% 10%);
+    border-radius: 2px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: hsl(180 100% 50% / 0.4);
+    border-radius: 2px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: hsl(180 100% 50% / 0.6);
+  }
+}

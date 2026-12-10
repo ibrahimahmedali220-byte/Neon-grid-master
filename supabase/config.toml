@@ -1,0 +1,10 @@
+project_id = "hboyyjcjrgnrvbloyoir"
+
+[functions.coin-transaction]
+verify_jwt = false
+
+[functions.game-assistant]
+verify_jwt = false
+
+[functions.seed-puzzles]
+verify_jwt = false
