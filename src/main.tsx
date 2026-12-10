@@ -31,3 +31,17 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 createRoot(document.getElementById("root")!).render(<App />);
+
+// Register PWA Service Worker for offline support and PWABuilder/TWA readiness
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .then((registration) => {
+        registration.update().catch(() => {});
+      })
+      .catch(() => {
+        // Ignore registration errors in restricted preview frames or private contexts
+      });
+  });
+}
