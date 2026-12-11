@@ -173,8 +173,11 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
       </main>
       
       {/* Footer */}
-      <footer className="text-center py-2 sm:py-4 text-muted-foreground text-xs sm:text-sm">
-        <p>Tic Tac Toe Premium • Neon Edition</p>
+      <footer className="text-center py-2 sm:py-4 px-4 text-muted-foreground text-xs sm:text-sm space-y-1">
+        <p>Tic Tac Toe Vexlyra</p>
+        <p className="text-[11px] sm:text-xs opacity-75">
+          Some features are still in development and coming soon.
+        </p>
       </footer>
     </div>
   );

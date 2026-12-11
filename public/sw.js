@@ -1,4 +1,4 @@
-const CACHE_VERSION = "ngm-pwa-v1";
+const CACHE_VERSION = "ngm-pwa-v2";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -7,7 +7,6 @@ const CORE_ASSETS = [
   "/index.html",
   "/manifest.json",
   "/favicon.ico",
-  "/icon.svg",
   "/apple-touch-icon.png",
   "/pwa-192x192.png",
   "/pwa-512x512.png",

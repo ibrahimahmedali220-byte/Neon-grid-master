@@ -13,7 +13,7 @@ interface ModeSelectScreenProps {
 const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({ onSelectMode, onBack }) => {
   const modes = [
     { id: 'computer' as GameMode, icon: '🤖', title: 'VS Computer', desc: 'Challenge our AI' },
-    { id: 'infinity' as GameMode, icon: '⚡', title: 'Infinity Bolt', desc: 'Max 3 marks each • No Draws' },
+    { id: 'infinity' as GameMode, icon: '⚡', title: 'Infinity Bolt', desc: 'Max 3 marks • No draws' },
     { id: 'friend' as GameMode, icon: '👥', title: 'VS Friend', desc: 'Play offline together' },
     { id: 'online' as GameMode, icon: '🌐', title: 'Online Friends', desc: 'Play with anyone' },
   ];
@@ -36,38 +36,38 @@ const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({ onSelectMode, onBac
       </div>
       
       {/* Content */}
-      <div className="flex-1 flex flex-col items-center justify-center px-4 py-8">
+      <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8">
         <h2 className="font-orbitron text-3xl sm:text-4xl font-bold mb-2 neon-text-cyan slide-up">
           Select Mode
         </h2>
-        <p className="text-muted-foreground mb-8 slide-up">Choose how you want to play</p>
+        <p className="text-muted-foreground mb-6 sm:mb-8 slide-up">Choose how you want to play</p>
         
-        <div className="flex flex-col gap-5 w-full max-w-md">
+        <div className="flex flex-col gap-3.5 sm:gap-5 w-full max-w-md">
           {modes.map((mode, index) => (
             <motion.button
               key={mode.id}
               onClick={() => onSelectMode(mode.id)}
-              className="glass-card p-6 rounded-2xl flex items-center gap-6 hover:scale-105 transition-all duration-300 neon-border-cyan hover:shadow-neon"
+              className="glass-card p-4 sm:p-6 rounded-2xl flex items-center gap-3.5 sm:gap-6 hover:scale-105 transition-all duration-300 neon-border-cyan hover:shadow-neon"
               initial={{ x: -50, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               transition={{ delay: index * 0.1 }}
               whileHover={{ scale: 1.02 }}
             >
-              <span className="text-5xl">{mode.icon}</span>
-              <div className="text-left flex-1">
-                <h3 className="font-orbitron text-xl font-bold text-foreground">{mode.title}</h3>
-                <p className="text-muted-foreground">{mode.desc}</p>
+              <span className="text-3xl sm:text-5xl shrink-0">{mode.icon}</span>
+              <div className="text-left flex-1 min-w-0">
+                <h3 className="font-orbitron text-base sm:text-xl font-bold text-foreground truncate">{mode.title}</h3>
+                <p className="text-xs sm:text-sm text-muted-foreground truncate">{mode.desc}</p>
               </div>
               {mode.id === 'infinity' && (
-                <div className="flex items-center gap-1 bg-primary/20 px-2.5 py-1 rounded-full">
-                  <Zap className="w-3.5 h-3.5 text-primary" />
-                  <span className="text-xs font-orbitron text-primary">No Draw!</span>
+                <div className="shrink-0 whitespace-nowrap flex items-center gap-1 bg-primary/20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full">
+                  <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-primary shrink-0" />
+                  <span className="text-[10px] sm:text-xs font-orbitron text-primary">No Draw!</span>
                 </div>
               )}
               {mode.id === 'online' && (
-                <div className="flex items-center gap-1 bg-accent/20 px-2 py-1 rounded-full">
-                  <Star className="w-4 h-4 text-accent fill-accent" />
-                  <span className="text-xs font-orbitron text-accent">Coin Battles!</span>
+                <div className="shrink-0 whitespace-nowrap flex items-center gap-1 bg-accent/20 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full">
+                  <Star className="w-3 h-3 sm:w-4 sm:h-4 text-accent fill-accent shrink-0" />
+                  <span className="text-[10px] sm:text-xs font-orbitron text-accent">Coin Battles!</span>
                 </div>
               )}
             </motion.button>

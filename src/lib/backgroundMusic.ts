@@ -1,7 +1,8 @@
 /**
  * Background Music System
- * Handles non-stop looping background music with fade effects and volume control.
- * Hardened against NaN volume exceptions, Web Audio node leaks, and interval leaks.
+ * Plays looping background music purely via Web Audio API (no HTMLAudioElement),
+ * so Android/iOS browsers never spawn a system notification/lock-screen media player.
+ * Automatically pauses when the app is hidden/backgrounded and resumes on return.
  */
 
 export interface MusicTrack {
@@ -60,6 +61,22 @@ function clampVolume(vol: number): number {
   return Math.max(0, Math.min(1, vol));
 }
 
+function clearOsMediaSession(): void {
+  try {
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+    }
+  } catch {
+    // Ignore unsupported MediaSession API
+  }
+}
+
+function getAudioContextConstructor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  return window.AudioContext || (window as WebkitAudioWindow).webkitAudioContext || null;
+}
+
 class SynthMusicPlayer {
   private ctx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
@@ -87,12 +104,10 @@ class SynthMusicPlayer {
   start(type: string, volume: number) {
     this.stop();
     const melody = this.melodies[type];
-    if (!melody || typeof window === 'undefined') return;
+    const AudioCtx = getAudioContextConstructor();
+    if (!melody || !AudioCtx) return;
 
     try {
-      const AudioCtx = window.AudioContext || (window as WebkitAudioWindow).webkitAudioContext;
-      if (!AudioCtx) return;
-
       this.ctx = new AudioCtx();
       this.gainNode = this.ctx.createGain();
       this.gainNode.connect(this.ctx.destination);
@@ -141,6 +156,18 @@ class SynthMusicPlayer {
     }
   }
 
+  suspend() {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  resume() {
+    if (this.ctx && this.isPlaying && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   stop() {
     this.isPlaying = false;
     if (this.intervalId) {
@@ -166,23 +193,71 @@ class SynthMusicPlayer {
 }
 
 class BackgroundMusicPlayer {
-  private audio: HTMLAudioElement | null = null;
+  private ctx: AudioContext | null = null;
+  private gainNode: GainNode | null = null;
+  private sourceNode: AudioBufferSourceNode | null = null;
+  private bufferCache = new Map<string, AudioBuffer>();
+  private activeTrackFile: string | null = null;
+  private isBufferPlaying = false;
   private isMuted: boolean = false;
   private volume: number = 0.5;
-  private isInitialized: boolean = false;
   private currentTrackId: string = DEFAULT_TRACK_ID;
   private synthPlayer = new SynthMusicPlayer();
   private isSynthTrack = false;
-  private fadeInterval: ReturnType<typeof setInterval> | null = null;
+  private playToken = 0;
+  private stopTimeout: ReturnType<typeof setTimeout> | null = null;
+  private visibilityBound = false;
 
   constructor() {
     this.loadPreferences();
+    this.bindLifecycleListeners();
   }
 
-  private clearFade(): void {
-    if (this.fadeInterval) {
-      clearInterval(this.fadeInterval);
-      this.fadeInterval = null;
+  private bindLifecycleListeners(): void {
+    if (this.visibilityBound || typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+    this.visibilityBound = true;
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        this.suspendForBackground();
+      } else {
+        this.resumeFromBackground();
+      }
+    };
+
+    const handlePageHide = () => {
+      this.suspendForBackground();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+  }
+
+  private suspendForBackground(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+    this.synthPlayer.suspend();
+    clearOsMediaSession();
+  }
+
+  private resumeFromBackground(): void {
+    if (this.isMuted) return;
+    if (this.isSynthTrack) {
+      this.synthPlayer.resume();
+      return;
+    }
+    if (this.ctx && this.isBufferPlaying && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private clearStopTimeout(): void {
+    if (this.stopTimeout) {
+      clearTimeout(this.stopTimeout);
+      this.stopTimeout = null;
     }
   }
 
@@ -205,45 +280,68 @@ class BackgroundMusicPlayer {
     safeStorageSet('ttt-music-track', this.currentTrackId);
   }
 
+  private ensureContext(): AudioContext | null {
+    if (this.ctx && this.ctx.state !== 'closed') {
+      return this.ctx;
+    }
+    const AudioCtx = getAudioContextConstructor();
+    if (!AudioCtx) return null;
+
+    try {
+      this.ctx = new AudioCtx();
+      this.gainNode = this.ctx.createGain();
+      this.gainNode.gain.value = 0;
+      this.gainNode.connect(this.ctx.destination);
+      return this.ctx;
+    } catch {
+      this.ctx = null;
+      this.gainNode = null;
+      return null;
+    }
+  }
+
+  private stopBufferNodeImmediately(): void {
+    this.clearStopTimeout();
+    if (this.sourceNode) {
+      try {
+        this.sourceNode.onended = null;
+        this.sourceNode.stop();
+      } catch {
+        // Ignore already stopped source
+      }
+      try {
+        this.sourceNode.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      this.sourceNode = null;
+    }
+    this.isBufferPlaying = false;
+    this.activeTrackFile = null;
+  }
+
+  private async loadTrackBuffer(file: string, ctx: AudioContext): Promise<AudioBuffer | null> {
+    const cached = this.bufferCache.get(file);
+    if (cached) return cached;
+
+    try {
+      const response = await fetch(file);
+      if (!response.ok) return null;
+      const arrayBuffer = await response.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arrayBuffer);
+      this.bufferCache.set(file, decoded);
+      return decoded;
+    } catch {
+      return null;
+    }
+  }
+
   getCurrentTrack(): MusicTrack {
     return MUSIC_TRACKS.find((t) => t.id === this.currentTrackId) || MUSIC_TRACKS[0];
   }
 
   getTracks(): MusicTrack[] {
     return MUSIC_TRACKS;
-  }
-
-  private initAudio(forceNewTrack: boolean = false): void {
-    if (this.isInitialized && !forceNewTrack) return;
-
-    this.clearFade();
-    this.synthPlayer.stop();
-    if (this.audio) {
-      try {
-        this.audio.pause();
-        this.audio.src = '';
-      } catch {
-        // Ignore cleanup errors
-      }
-    }
-
-    const track = this.getCurrentTrack();
-    this.isSynthTrack = track.file.startsWith('SYNTH:');
-
-    if (!this.isSynthTrack && typeof Audio !== 'undefined') {
-      try {
-        this.audio = new Audio(track.file);
-        this.audio.loop = true;
-        this.audio.volume = this.isMuted ? 0 : clampVolume(this.volume);
-        this.audio.preload = 'none';
-      } catch {
-        this.audio = null;
-      }
-    } else {
-      this.audio = null;
-    }
-
-    this.isInitialized = true;
   }
 
   async setTrack(trackId: string): Promise<void> {
@@ -254,122 +352,129 @@ class BackgroundMusicPlayer {
     this.currentTrackId = trackId;
     this.savePreferences();
 
-    this.clearFade();
+    this.playToken++;
+    this.stopBufferNodeImmediately();
     this.synthPlayer.stop();
-    if (this.audio) {
-      try {
-        this.audio.pause();
-      } catch {
-        // Ignore
-      }
-    }
 
-    this.isInitialized = false;
     if (wasPlaying || !this.isMuted) {
-      this.initAudio(true);
       if (!this.isMuted) await this.start();
-    } else {
-      this.initAudio(true);
     }
   }
 
   async start(): Promise<void> {
     if (this.isMuted) return;
-    this.initAudio();
+
+    const track = this.getCurrentTrack();
+    this.isSynthTrack = track.file.startsWith('SYNTH:');
 
     if (this.isSynthTrack) {
-      const type = this.getCurrentTrack().file.replace('SYNTH:', '');
+      this.stopBufferNodeImmediately();
+      if (this.synthPlayer.getIsPlaying()) return;
+      const type = track.file.replace('SYNTH:', '');
       this.synthPlayer.start(type, this.volume);
       return;
     }
 
-    if (!this.audio) return;
+    this.synthPlayer.stop();
+
+    // Already playing this exact track — resume cleanly if suspended, never restart with a fade glitch
+    if (this.isBufferPlaying && this.activeTrackFile === track.file && this.ctx && this.gainNode) {
+      this.clearStopTimeout();
+      if (this.ctx.state === 'suspended' && (typeof document === 'undefined' || !document.hidden)) {
+        try {
+          await this.ctx.resume();
+        } catch {
+          // Autoplay still locked until user gesture
+        }
+      }
+      this.rampGainTo(clampVolume(this.volume), 0.35);
+      return;
+    }
+
+    const token = ++this.playToken;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.gainNode) return;
+
     try {
-      this.audio.volume = 0;
-      await this.audio.play();
-      this.fadeIn();
+      if (ctx.state === 'suspended' && (typeof document === 'undefined' || !document.hidden)) {
+        await ctx.resume();
+      }
     } catch {
-      // Autoplay blocked by browser policy
+      // Autoplay blocked until next user gesture
+      return;
+    }
+
+    const buffer = await this.loadTrackBuffer(track.file, ctx);
+    if (!buffer || token !== this.playToken || this.isMuted) return;
+    if (!this.ctx || !this.gainNode || this.ctx.state === 'closed') return;
+
+    this.stopBufferNodeImmediately();
+    clearOsMediaSession();
+
+    try {
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(this.gainNode);
+
+      const now = this.ctx.currentTime;
+      const targetVol = clampVolume(this.volume);
+      this.gainNode.gain.cancelScheduledValues(now);
+      this.gainNode.gain.setValueAtTime(0, now);
+      this.gainNode.gain.linearRampToValueAtTime(targetVol, now + 0.6);
+
+      source.start(0);
+      this.sourceNode = source;
+      this.activeTrackFile = track.file;
+      this.isBufferPlaying = true;
+
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.suspendForBackground();
+      }
+    } catch {
+      this.stopBufferNodeImmediately();
     }
   }
 
-  private fadeIn(): void {
-    this.clearFade();
-    if (!this.audio) return;
-    const targetVol = clampVolume(this.volume);
-    if (targetVol <= 0.01) {
-      this.audio.volume = targetVol;
-      return;
+  private rampGainTo(targetVol: number, durationSec: number): void {
+    if (!this.ctx || !this.gainNode || this.ctx.state === 'closed') return;
+    try {
+      const now = this.ctx.currentTime;
+      this.gainNode.gain.cancelScheduledValues(now);
+      this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
+      this.gainNode.gain.linearRampToValueAtTime(clampVolume(targetVol), now + durationSec);
+    } catch {
+      // Ignore scheduling errors
     }
-    let currentVol = 0;
-    const step = Math.max(0.01, targetVol / 20);
-    this.fadeInterval = setInterval(() => {
-      if (!this.audio) {
-        this.clearFade();
-        return;
-      }
-      if (currentVol < targetVol) {
-        currentVol = Math.min(currentVol + step, targetVol);
-        this.audio.volume = clampVolume(currentVol);
-      } else {
-        this.clearFade();
-      }
-    }, 50);
-  }
-
-  private fadeOut(callback?: () => void): void {
-    this.clearFade();
-    if (this.isSynthTrack) {
-      this.synthPlayer.stop();
-      callback?.();
-      return;
-    }
-    if (!this.audio) {
-      callback?.();
-      return;
-    }
-    let currentVol = clampVolume(this.audio.volume);
-    if (currentVol <= 0.01) {
-      this.audio.volume = 0;
-      callback?.();
-      return;
-    }
-    const step = Math.max(0.01, currentVol / 10);
-    this.fadeInterval = setInterval(() => {
-      if (!this.audio) {
-        this.clearFade();
-        callback?.();
-        return;
-      }
-      if (currentVol > 0.01) {
-        currentVol = Math.max(currentVol - step, 0);
-        this.audio.volume = clampVolume(currentVol);
-      } else {
-        this.clearFade();
-        this.audio.volume = 0;
-        callback?.();
-      }
-    }, 50);
   }
 
   stop(): void {
-    this.fadeOut(() => {
-      if (this.audio) {
-        try {
-          this.audio.pause();
-        } catch {
-          // Ignore
-        }
-      }
+    this.playToken++;
+    this.clearStopTimeout();
+
+    if (this.isSynthTrack) {
       this.synthPlayer.stop();
-    });
+      return;
+    }
+
+    if (!this.sourceNode || !this.ctx || !this.gainNode || this.ctx.state !== 'running') {
+      this.stopBufferNodeImmediately();
+      this.synthPlayer.stop();
+      return;
+    }
+
+    this.rampGainTo(0, 0.3);
+    this.stopTimeout = setTimeout(() => {
+      this.stopBufferNodeImmediately();
+      this.synthPlayer.stop();
+    }, 320);
   }
 
   toggle(): boolean {
     this.isMuted = !this.isMuted;
     this.savePreferences();
     if (this.isMuted) this.stop();
-    else this.start();
+    else void this.start();
     return !this.isMuted;
   }
 
@@ -378,7 +483,7 @@ class BackgroundMusicPlayer {
     this.isMuted = muted;
     this.savePreferences();
     if (muted) this.stop();
-    else this.start();
+    else void this.start();
   }
 
   getMuted(): boolean {
@@ -389,7 +494,7 @@ class BackgroundMusicPlayer {
     this.volume = clampVolume(volume);
     this.savePreferences();
     if (!this.isMuted) {
-      if (this.audio) this.audio.volume = this.volume;
+      this.rampGainTo(this.volume, 0.08);
       this.synthPlayer.setVolume(this.volume);
     }
   }
@@ -400,7 +505,7 @@ class BackgroundMusicPlayer {
 
   getIsPlaying(): boolean {
     if (this.isSynthTrack) return this.synthPlayer.getIsPlaying();
-    return this.audio ? !this.audio.paused && !this.isMuted : false;
+    return this.isBufferPlaying && !this.isMuted && this.ctx?.state === 'running';
   }
 
   async initialize(): Promise<void> {
@@ -408,18 +513,15 @@ class BackgroundMusicPlayer {
   }
 
   destroy(): void {
-    this.clearFade();
+    this.playToken++;
+    this.stopBufferNodeImmediately();
     this.synthPlayer.stop();
-    if (this.audio) {
-      try {
-        this.audio.pause();
-        this.audio.src = '';
-      } catch {
-        // Ignore
-      }
-      this.audio = null;
+    if (this.ctx) {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
     }
-    this.isInitialized = false;
+    this.gainNode = null;
+    this.bufferCache.clear();
   }
 }
 
