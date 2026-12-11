@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Neon Grid Master – Tic Tac Toe Premium",
-  "short_name": "Neon Grid",
-  "description": "Play Neon Grid Master, a free neon Tic Tac Toe online game with AI, Infinity Bolt mode, two-player matches, online battles, and 500+ Brain Master puzzles.",
+  "name": "Tic Tac Toe Vexlyra",
+  "short_name": "Vexlyra",
+  "description": "Play Tic Tac Toe Vexlyra, a free neon Tic Tac Toe online game with AI, Infinity Bolt mode, two-player matches, online battles, and 500+ Brain Master puzzles.",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
@@ -47,7 +47,7 @@
       "sizes": "1200x630",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "Neon Grid Master – Tic Tac Toe Premium Edition"
+      "label": "Tic Tac Toe Vexlyra"
     }
   ]
 }

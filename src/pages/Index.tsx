@@ -47,21 +47,21 @@ import type { GameMatch } from '@/lib/multiplayerStore';
 import { syncDocumentSeo } from '@/lib/seo';
 
 const SCREEN_TITLES: Record<Screen, string> = {
-  loading: 'Neon Grid Master – Free Tic Tac Toe Online & Brain Games',
-  home: 'Neon Grid Master – Free Tic Tac Toe Online & Brain Games',
-  'mode-select': 'Select Game Mode – Neon Grid Master',
-  'board-size': 'Choose Board Size – Neon Grid Master',
-  difficulty: 'Choose AI Difficulty – Neon Grid Master',
-  game: 'Play Tic Tac Toe – Neon Grid Master',
-  profile: 'Player Profile & Daily Missions – Neon Grid Master',
-  store: 'Neon Store & Themes – Neon Grid Master',
-  leaderboard: 'Ranked Leaderboard – Neon Grid Master',
-  'online-lobby': 'Online Multiplayer Lobby – Neon Grid Master',
-  'online-game': 'Online Match – Neon Grid Master',
-  settings: 'Settings – Neon Grid Master',
-  'challenge-board': 'Coin Challenge Board – Neon Grid Master',
-  'challenge-game': 'Coin Challenge Match – Neon Grid Master',
-  'brain-master': 'Brain Master 500+ Puzzles – Neon Grid Master',
+  loading: 'Tic Tac Toe Vexlyra – Free Tic Tac Toe Online & Brain Games',
+  home: 'Tic Tac Toe Vexlyra – Free Tic Tac Toe Online & Brain Games',
+  'mode-select': 'Select Game Mode – Tic Tac Toe Vexlyra',
+  'board-size': 'Choose Board Size – Tic Tac Toe Vexlyra',
+  difficulty: 'Choose AI Difficulty – Tic Tac Toe Vexlyra',
+  game: 'Play Tic Tac Toe – Tic Tac Toe Vexlyra',
+  profile: 'Player Profile & Daily Missions – Tic Tac Toe Vexlyra',
+  store: 'Neon Store & Themes – Tic Tac Toe Vexlyra',
+  leaderboard: 'Ranked Leaderboard – Tic Tac Toe Vexlyra',
+  'online-lobby': 'Online Multiplayer Lobby – Tic Tac Toe Vexlyra',
+  'online-game': 'Online Match – Tic Tac Toe Vexlyra',
+  settings: 'Settings – Tic Tac Toe Vexlyra',
+  'challenge-board': 'Coin Challenge Board – Tic Tac Toe Vexlyra',
+  'challenge-game': 'Coin Challenge Match – Tic Tac Toe Vexlyra',
+  'brain-master': 'Brain Master 500+ Puzzles – Tic Tac Toe Vexlyra',
 };
 
 type Screen = 'loading' | 'home' | 'mode-select' | 'board-size' | 'difficulty' | 'game' | 'profile' | 'store' | 'leaderboard' | 'online-lobby' | 'online-game' | 'settings' | 'challenge-board' | 'challenge-game' | 'brain-master';

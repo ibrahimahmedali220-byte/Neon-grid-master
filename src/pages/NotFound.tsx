@@ -8,7 +8,7 @@ const NotFound = () => {
   useEffect(() => {
     console.error("404 Error: User attempted to access non-existent route:", location.pathname);
     syncDocumentSeo({
-      title: "Page Not Found – Neon Grid Master",
+      title: "Page Not Found – Tic Tac Toe Vexlyra",
       noindex: true,
     });
   }, [location.pathname]);

@@ -1,4 +1,4 @@
-# Neon Grid Master – Tic Tac Toe Premium Edition
+# Tic Tac Toe Vexlyra
 
 A neon-styled Tic Tac Toe web game and brain-puzzle collection built with Vite, React, TypeScript, and Tailwind CSS.
 

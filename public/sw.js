@@ -1,4 +1,4 @@
-const CACHE_VERSION = "ngm-pwa-v2";
+const CACHE_VERSION = "ngm-pwa-v3";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -108,7 +108,7 @@ self.addEventListener("fetch", (event) => {
             (await caches.match("/"));
           return (
             cached ||
-            new Response("Offline — please reconnect to load Neon Grid Master.", {
+            new Response("Offline — please reconnect to load Tic Tac Toe Vexlyra.", {
               status: 503,
               headers: { "Content-Type": "text/plain; charset=utf-8" },
             })
