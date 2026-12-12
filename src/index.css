@@ -140,10 +140,10 @@
 
   @keyframes neonPulse {
     0%, 100% {
-      filter: brightness(1);
+      opacity: 0.85;
     }
     50% {
-      filter: brightness(1.3);
+      opacity: 1;
     }
   }
 
@@ -223,15 +223,18 @@
 
   /* Winning Line Animation */
   .winning-line {
-    animation: winningGlow 0.5s ease-in-out infinite alternate;
+    will-change: transform, opacity;
+    animation: winningGlow 0.55s ease-in-out infinite alternate;
   }
 
   @keyframes winningGlow {
     0% {
-      filter: brightness(1) drop-shadow(0 0 10px currentColor);
+      transform: scale(1);
+      opacity: 0.9;
     }
     100% {
-      filter: brightness(1.5) drop-shadow(0 0 25px currentColor);
+      transform: scale(1.04);
+      opacity: 1;
     }
   }
 
@@ -304,5 +307,127 @@
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     background: hsl(180 100% 50% / 0.6);
+  }
+
+  /* Vexlyra Home Screen Utilities (Home-only) */
+  .home-vexlyra-bg {
+    background-color: #070b16;
+    background-image:
+      radial-gradient(ellipse 68% 42% at 22% 14%, rgba(34, 211, 238, 0.14) 0%, transparent 65%),
+      radial-gradient(ellipse 64% 40% at 80% 18%, rgba(236, 72, 153, 0.13) 0%, transparent 65%),
+      radial-gradient(ellipse 80% 52% at 50% 48%, rgba(14, 165, 233, 0.08) 0%, transparent 72%),
+      linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+    background-position: center, center, center, center top, center top;
+  }
+
+  .home-title-cyan {
+    background: linear-gradient(180deg, #ecfeff 0%, #67e8f9 42%, #06b6d4 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 1px rgba(165, 243, 252, 0.65);
+    filter: drop-shadow(0 2px 0 #0b4a6f) drop-shadow(0 0 14px rgba(34, 211, 238, 0.85)) drop-shadow(0 0 28px rgba(6, 182, 212, 0.45));
+  }
+
+  .home-title-silver {
+    background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 52%, #94a3b8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 1px rgba(241, 245, 249, 0.55);
+    filter: drop-shadow(0 2px 0 #334155) drop-shadow(0 0 12px rgba(226, 232, 240, 0.5));
+  }
+
+  .home-title-pink {
+    background: linear-gradient(180deg, #fdf2f8 0%, #f472b6 44%, #db2777 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 1px rgba(251, 207, 232, 0.65);
+    filter: drop-shadow(0 2px 0 #701a4b) drop-shadow(0 0 14px rgba(244, 114, 182, 0.9)) drop-shadow(0 0 30px rgba(236, 72, 153, 0.5));
+  }
+
+  .home-title-vexlyra {
+    background: linear-gradient(180deg, #e0f2fe 0%, #67e8f9 48%, #22d3ee 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 0.6px rgba(186, 230, 253, 0.5);
+    filter: drop-shadow(0 2px 0 #0c4a6e) drop-shadow(0 0 12px rgba(34, 211, 238, 0.7));
+  }
+
+  .home-hero-mask {
+    -webkit-mask-image:
+      linear-gradient(to bottom, transparent 0%, black 10%, black 88%, transparent 100%),
+      linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(to bottom, transparent 0%, black 10%, black 88%, transparent 100%),
+      linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+    mask-composite: intersect;
+  }
+
+  .home-hero-float {
+    will-change: transform;
+    animation: homeHeroFloat 4.2s ease-in-out infinite;
+  }
+
+  @keyframes homeHeroFloat {
+    0%, 100% {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(0, -5px, 0);
+    }
+  }
+
+  .home-play-ring {
+    will-change: transform, opacity;
+    animation: homePlayRing 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  @keyframes homePlayRing {
+    0% {
+      transform: scale(0.98);
+      opacity: 0.65;
+    }
+    70% {
+      transform: scale(1.06, 1.24);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1.06, 1.24);
+      opacity: 0;
+    }
+  }
+
+  .home-play-sheen {
+    will-change: transform;
+    animation: homePlaySheen 2.8s ease-in-out infinite;
+  }
+
+  @keyframes homePlaySheen {
+    0% {
+      transform: translate3d(-140%, 0, 0) skewX(-24deg);
+    }
+    45%, 100% {
+      transform: translate3d(260%, 0, 0) skewX(-24deg);
+    }
+  }
+
+  .home-play-icon {
+    will-change: transform;
+    animation: homePlayIcon 1.8s ease-in-out infinite;
+  }
+
+  @keyframes homePlayIcon {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(2px, 0, 0) scale(1.1);
+    }
   }
 }

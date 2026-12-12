@@ -101,28 +101,22 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
   
   return (
     <motion.div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/90 sm:bg-background/80 sm:backdrop-blur-sm will-change-[opacity]"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      transition={{ duration: 0.16, ease: 'easeOut' }}
     >
       <motion.div 
-        className="glass-card rounded-3xl p-8 sm:p-12 text-center max-w-md w-full neon-border-cyan"
-        initial={{ scale: 0.8, y: 50 }}
-        animate={{ scale: 1, y: 0 }}
-        transition={{ type: 'spring', damping: 15 }}
+        className="glass-card !backdrop-blur-none sm:!backdrop-blur-[20px] !bg-[#0d0d1a]/95 sm:!bg-[var(--glass-bg)] rounded-3xl p-6 sm:p-12 text-center max-w-md w-full neon-border-cyan will-change-transform"
+        initial={{ opacity: 0, scale: 0.92, y: 18 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       >
         {/* Emoji */}
-        <motion.div 
-          className="text-6xl sm:text-8xl mb-6"
-          animate={{ 
-            y: [0, -10, 0],
-            scale: [1, 1.1, 1]
-          }}
-          transition={{ duration: 1.5, repeat: Infinity }}
-        >
+        <div className="text-6xl sm:text-8xl mb-5 sm:mb-6 float-animation will-change-transform">
           {content.emoji}
-        </motion.div>
+        </div>
         
         {/* Title */}
         <h2 className={cn(
@@ -140,10 +134,10 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
         {/* Coins Won Display for Challenge Mode */}
         {isChallengeMatch && result === 'win' && coinsWon > 0 && (
           <motion.div
-            className="flex items-center justify-center gap-2 mb-6 bg-yellow-500/20 rounded-full px-6 py-3 mx-auto w-fit"
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ delay: 0.3, type: 'spring' }}
+            className="flex items-center justify-center gap-2 mb-6 bg-yellow-500/20 rounded-full px-6 py-3 mx-auto w-fit will-change-transform"
+            initial={{ opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.12, duration: 0.2, ease: 'easeOut' }}
           >
             <Coins className="w-6 h-6 text-yellow-400" />
             <span className="font-orbitron text-2xl font-bold text-yellow-400">
@@ -158,7 +152,7 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
             <span 
               className="text-4xl font-orbitron font-black neon-pulse"
               style={{
-                textShadow: '0 0 20px currentColor, 0 0 40px currentColor',
+                textShadow: '0 0 18px currentColor',
               }}
             >
               {winner} Victory!
@@ -172,7 +166,7 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
             type="button"
             onClick={handleShareVictory}
             disabled={sharing}
-            className="mb-6 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl glass-card neon-border-pink text-xs font-orbitron text-secondary hover:scale-105 transition-transform disabled:opacity-60"
+            className="mb-6 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl glass-card neon-border-pink text-xs font-orbitron text-secondary hover:scale-105 active:scale-95 transition-transform disabled:opacity-60"
           >
             {sharedDone ? <Check className="w-4 h-4 text-green-400" /> : <Share2 className="w-4 h-4" />}
             {sharing ? 'Creating Card...' : sharedDone ? 'Victory Card Ready!' : 'Share Victory Card'}
@@ -180,7 +174,7 @@ const ResultPopup: React.FC<ResultPopupProps> = ({
         )}
         
         {/* Buttons */}
-        <div className="flex flex-col sm:flex-row gap-4 justify-center">
+        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center">
           <NeonButton onClick={onNewGame} variant="primary" size="lg">
             {primaryButtonLabel}
           </NeonButton>

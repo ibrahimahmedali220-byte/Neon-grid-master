@@ -1,4 +1,4 @@
-const CACHE_VERSION = "ngm-pwa-v5";
+const CACHE_VERSION = "ngm-pwa-v7";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -11,6 +11,9 @@ const CORE_ASSETS = [
   "/pwa-192x192.png",
   "/pwa-512x512.png",
   "/pwa-maskable-512x512.png",
+  "/home-hero-artwork.webp",
+  "/avatar-bot.webp",
+  "/avatar-player.webp",
   "/audio/relaxing-calm.m4a",
 ];
 

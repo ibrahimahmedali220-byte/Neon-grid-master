@@ -24,35 +24,39 @@ const LevelUpPopup: React.FC<LevelUpPopupProps> = ({
       // Play level up sound
       soundSystem.playAchievement();
       
-      // Trigger confetti
-      const duration = 3000;
-      const end = Date.now() + duration;
-
-      const frame = () => {
-        confetti({
-          particleCount: 3,
-          angle: 60,
-          spread: 55,
-          origin: { x: 0 },
-          colors: ['#00FFFF', '#FF1493', '#FFD700'],
-        });
-        confetti({
-          particleCount: 3,
-          angle: 120,
-          spread: 55,
-          origin: { x: 1 },
-          colors: ['#00FFFF', '#FF1493', '#FFD700'],
-        });
-
-        if (Date.now() < end) {
-          requestAnimationFrame(frame);
+      // Two crisp bursts instead of a 3s rAF loop (eliminates mobile frame drops)
+      const fireBurst = () => {
+        try {
+          confetti({
+            particleCount: 28,
+            angle: 60,
+            spread: 55,
+            origin: { x: 0, y: 0.65 },
+            colors: ['#00FFFF', '#FF1493', '#FFD700'],
+            disableForReducedMotion: true,
+          });
+          confetti({
+            particleCount: 28,
+            angle: 120,
+            spread: 55,
+            origin: { x: 1, y: 0.65 },
+            colors: ['#00FFFF', '#FF1493', '#FFD700'],
+            disableForReducedMotion: true,
+          });
+        } catch {
+          // Ignore canvas errors on constrained devices
         }
       };
-      frame();
+
+      fireBurst();
+      const burstTimer = setTimeout(fireBurst, 320);
 
       // Auto close after 4 seconds
       const timer = setTimeout(onClose, 4000);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(burstTimer);
+        clearTimeout(timer);
+      };
     }
   }, [isOpen, onClose]);
 
@@ -63,87 +67,39 @@ const LevelUpPopup: React.FC<LevelUpPopupProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 sm:bg-black/80 sm:backdrop-blur-sm"
           onClick={onClose}
         >
           <motion.div
-            initial={{ scale: 0, rotate: -180 }}
-            animate={{ scale: 1, rotate: 0 }}
-            exit={{ scale: 0, rotate: 180 }}
-            transition={{ type: 'spring', damping: 15 }}
-            className="relative"
+            initial={{ opacity: 0, scale: 0.88 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.92 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="relative will-change-transform"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Glow Effect */}
-            <motion.div
-              className="absolute inset-0 rounded-full bg-gradient-to-r from-primary via-secondary to-primary blur-3xl"
-              animate={{ 
-                scale: [1, 1.2, 1],
-                opacity: [0.5, 0.8, 0.5]
-              }}
-              transition={{ duration: 2, repeat: Infinity }}
-            />
+            <div className="absolute inset-0 rounded-full bg-gradient-to-r from-primary via-secondary to-primary blur-2xl opacity-50 pointer-events-none" />
 
             {/* Main Content */}
-            <div className="relative glass-card p-10 rounded-3xl text-center border-2 border-primary overflow-hidden">
-              {/* Sparkle Effects */}
-              {[...Array(8)].map((_, i) => (
-                <motion.div
-                  key={i}
-                  className="absolute text-2xl"
-                  initial={{ 
-                    x: 0, 
-                    y: 0, 
-                    opacity: 0,
-                    scale: 0
-                  }}
-                  animate={{ 
-                    x: Math.cos(i * 45 * Math.PI / 180) * 150,
-                    y: Math.sin(i * 45 * Math.PI / 180) * 150,
-                    opacity: [0, 1, 0],
-                    scale: [0, 1, 0]
-                  }}
-                  transition={{ 
-                    duration: 1.5,
-                    repeat: Infinity,
-                    delay: i * 0.1
-                  }}
-                  style={{ 
-                    left: '50%', 
-                    top: '50%',
-                    marginLeft: '-12px',
-                    marginTop: '-12px'
-                  }}
-                >
-                  ✨
-                </motion.div>
-              ))}
-
+            <div className="relative glass-card !backdrop-blur-none sm:!backdrop-blur-[20px] !bg-[#0d0d1a]/95 sm:!bg-[var(--glass-bg)] p-8 sm:p-10 rounded-3xl text-center border-2 border-primary overflow-hidden">
               {/* Level Badge */}
-              <motion.div
-                className="w-32 h-32 mx-auto mb-6 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center relative"
-                animate={{ 
-                  boxShadow: [
-                    '0 0 50px hsl(var(--primary))',
-                    '0 0 100px hsl(var(--primary))',
-                    '0 0 50px hsl(var(--primary))',
-                  ]
-                }}
-                transition={{ duration: 1.5, repeat: Infinity }}
+              <div
+                className="w-28 h-28 sm:w-32 sm:h-32 mx-auto mb-6 rounded-full bg-gradient-to-br from-primary to-secondary flex items-center justify-center relative"
+                style={{ boxShadow: '0 0 40px hsl(var(--primary) / 0.65)' }}
               >
                 <motion.div
-                  animate={{ 
-                    scale: [1, 1.1, 1],
-                    rotate: [0, 5, -5, 0]
-                  }}
-                  transition={{ duration: 0.5, repeat: Infinity }}
+                  animate={{ scale: [1, 1.08, 1] }}
+                  transition={{ duration: 1.2, repeat: Infinity, ease: 'easeInOut' }}
+                  className="will-change-transform"
                 >
-                  <Star className="w-16 h-16 text-yellow-400 fill-yellow-400" />
+                  <Star className="w-14 h-14 sm:w-16 sm:h-16 text-yellow-400 fill-yellow-400" />
                 </motion.div>
                 
                 {/* Rotating Stars */}
                 <motion.div
-                  className="absolute inset-0"
+                  className="absolute inset-0 will-change-transform"
                   animate={{ rotate: 360 }}
                   transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
                 >
@@ -154,30 +110,22 @@ const LevelUpPopup: React.FC<LevelUpPopupProps> = ({
                       style={{
                         top: '50%',
                         left: '50%',
-                        transform: `rotate(${deg}deg) translateY(-80px) rotate(-${deg}deg)`,
+                        transform: `rotate(${deg}deg) translateY(-72px) rotate(-${deg}deg)`,
                         marginTop: '-12px',
                         marginLeft: '-12px',
                       }}
                     />
                   ))}
                 </motion.div>
-              </motion.div>
+              </div>
 
               {/* Title */}
-              <motion.h2
-                className="font-orbitron text-4xl font-black mb-2"
-                animate={{ 
-                  textShadow: [
-                    '0 0 20px #00FFFF',
-                    '0 0 40px #00FFFF',
-                    '0 0 20px #00FFFF',
-                  ]
-                }}
-                transition={{ duration: 1, repeat: Infinity }}
-                style={{ color: '#00FFFF' }}
+              <h2
+                className="font-orbitron text-4xl font-black mb-2 neon-pulse"
+                style={{ color: '#00FFFF', textShadow: '0 0 24px #00FFFF' }}
               >
                 LEVEL UP!
-              </motion.h2>
+              </h2>
 
               {/* Level Number */}
               <motion.p
