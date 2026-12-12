@@ -35,7 +35,11 @@ export function lazyWithRetry<T extends ComponentType<never>>(
       try {
         return await factory();
       } catch (secondErr) {
-        if (typeof window !== 'undefined' && isChunkLoadError(secondErr)) {
+        if (
+          typeof window !== 'undefined' &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+          isChunkLoadError(secondErr)
+        ) {
           let alreadyReloaded = false;
           try {
             alreadyReloaded = sessionStorage.getItem(RELOAD_GUARD_KEY) === '1';

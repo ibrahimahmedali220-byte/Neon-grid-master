@@ -80,6 +80,45 @@ Sitemap: ${siteUrl}/sitemap.xml
 
       fs.writeFileSync(path.join(distPath, "sitemap.xml"), sitemapXml, "utf-8");
       fs.writeFileSync(path.join(distPath, "robots.txt"), robotsTxt, "utf-8");
+
+      // Inject all Vite-built hashed JS/CSS/font/image assets into dist/sw.js for full offline app-shell caching
+      const swPath = path.join(distPath, "sw.js");
+      if (fs.existsSync(swPath)) {
+        const assetsDir = path.join(distPath, "assets");
+        const builtAssets: string[] = [];
+        if (fs.existsSync(assetsDir)) {
+          const walk = (dir: string, prefix: string) => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              const rel = `${prefix}/${entry.name}`;
+              if (entry.isDirectory()) {
+                // Skip raw user-uploaded reference screenshots in assets/aistudio
+                if (entry.name === "aistudio") continue;
+                walk(full, rel);
+              } else if (/\.(?:js|mjs|css|woff|woff2|png|jpg|jpeg|webp|svg|ico)$/i.test(entry.name)) {
+                builtAssets.push(rel);
+              }
+            }
+          };
+          walk(assetsDir, "/assets");
+        }
+
+        // Compute deterministic short version hash from built asset list
+        let hash = 2166136261;
+        for (const item of builtAssets) {
+          for (let i = 0; i < item.length; i += 1) {
+            hash ^= item.charCodeAt(i);
+            hash = Math.imul(hash, 16777619);
+          }
+        }
+        const versionTag = `vexlyra-${(hash >>> 0).toString(36)}`;
+
+        let swContent = fs.readFileSync(swPath, "utf-8");
+        swContent = swContent
+          .replace('"/*__CACHE_VERSION__*/ngm-pwa-v8"', JSON.stringify(versionTag))
+          .replace("/*__PRECACHE_MANIFEST__*/ []", JSON.stringify(builtAssets));
+        fs.writeFileSync(swPath, swContent, "utf-8");
+      }
     },
   };
 }

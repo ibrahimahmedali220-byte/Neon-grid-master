@@ -39,7 +39,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-background p-4 grid-lines">
+        <div className="min-h-screen flex items-center justify-center bg-[#090a0f] text-white p-4 grid-lines">
           <div className="glass-card p-8 rounded-2xl neon-border-cyan max-w-md w-full text-center space-y-4">
             <AlertTriangle className="w-12 h-12 text-yellow-400 mx-auto" />
             <h1 className="font-orbitron text-2xl font-bold neon-text-cyan">

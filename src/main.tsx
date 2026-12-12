@@ -2,9 +2,40 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 
-// Automatically recover once if Vite hits a stale hashed chunk after a fresh deploy
+// Attempt to lock portrait orientation on mobile PWA / TWA / fullscreen
+function lockPortraitOrientation(): void {
+  try {
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+    };
+    orientation?.lock?.("portrait")?.catch(() => {});
+  } catch {
+    // Ignore browsers that restrict orientation lock outside fullscreen/TWA
+  }
+}
+
+lockPortraitOrientation();
+
+// Re-attempt portrait lock on first user interaction and fullscreen / orientation changes
+const handleFirstInteractionForOrientation = () => {
+  lockPortraitOrientation();
+  window.removeEventListener("pointerdown", handleFirstInteractionForOrientation);
+  window.removeEventListener("touchstart", handleFirstInteractionForOrientation);
+  window.removeEventListener("click", handleFirstInteractionForOrientation);
+};
+
+window.addEventListener("pointerdown", handleFirstInteractionForOrientation, { passive: true });
+window.addEventListener("touchstart", handleFirstInteractionForOrientation, { passive: true });
+window.addEventListener("click", handleFirstInteractionForOrientation, { passive: true });
+document.addEventListener("fullscreenchange", lockPortraitOrientation);
+window.addEventListener("orientationchange", lockPortraitOrientation);
+
+// Automatically recover once if Vite hits a stale hashed chunk after a fresh deploy (only when online)
 window.addEventListener("vite:preloadError", (event) => {
   event.preventDefault();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return;
+  }
   try {
     if (sessionStorage.getItem("ngm-preload-reloaded") !== "1") {
       sessionStorage.setItem("ngm-preload-reloaded", "1");
@@ -15,7 +46,7 @@ window.addEventListener("vite:preloadError", (event) => {
   }
 });
 
-// Prevent stray background network/audio rejections from crashing the game session
+// Prevent stray background network/audio/realtime rejections from crashing the game session
 window.addEventListener("unhandledrejection", (event) => {
   const reason = event.reason;
   const msg = reason instanceof Error ? reason.message : String(reason || "");
@@ -24,6 +55,8 @@ window.addEventListener("unhandledrejection", (event) => {
     msg.includes("NetworkError") ||
     msg.includes("AbortError") ||
     msg.includes("NotAllowedError") ||
+    msg.includes("Load failed") ||
+    msg.includes("WebSocket") ||
     msg.includes("placeholder.supabase.co")
   ) {
     event.preventDefault();
@@ -32,13 +65,15 @@ window.addEventListener("unhandledrejection", (event) => {
 
 createRoot(document.getElementById("root")!).render(<App />);
 
-// Register PWA Service Worker for offline support and PWABuilder/TWA readiness
+// Register PWA Service Worker for offline app-shell caching and PWABuilder/TWA readiness
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/" })
       .then((registration) => {
-        registration.update().catch(() => {});
+        if (navigator.onLine) {
+          registration.update().catch(() => {});
+        }
       })
       .catch(() => {
         // Ignore registration errors in restricted preview frames or private contexts

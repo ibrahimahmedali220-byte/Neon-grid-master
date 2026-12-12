@@ -157,12 +157,14 @@ const Index: React.FC = () => {
     }
   }, [gameState.selectedSoundPack]);
 
-  // Sync canonical URL, OpenGraph URL, robots, and page title
+  // Sync canonical URL, OpenGraph URL, robots, page title, and active screen state for offline/reconnection handler
   useEffect(() => {
     syncDocumentSeo({
       title: SCREEN_TITLES[currentScreen],
       noindex: false,
     });
+    document.body.dataset.screen = currentScreen;
+    window.dispatchEvent(new CustomEvent('vexlyra:screenchange', { detail: currentScreen }));
   }, [currentScreen]);
 
   const handleLoadingComplete = useCallback(() => {
@@ -517,8 +519,8 @@ const Index: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen">
-      <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-background"><div className="text-primary font-orbitron animate-pulse text-xl">Loading...</div></div>}>
+    <div className="min-h-screen bg-[#090a0f]">
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-[#090a0f] text-white"><div className="text-primary font-orbitron animate-pulse text-xl">Loading...</div></div>}>
         {renderScreen()}
       </Suspense>
 
