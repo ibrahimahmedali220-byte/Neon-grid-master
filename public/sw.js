@@ -66,6 +66,7 @@ function shouldBypass(url) {
     (url.pathname.startsWith("/.well-known/") ||
       url.pathname === "/robots.txt" ||
       url.pathname === "/sitemap.xml" ||
+      url.pathname === "/version.json" ||
       url.pathname === "/sw.js")
   ) {
     return true;

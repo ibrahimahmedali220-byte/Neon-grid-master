@@ -3,6 +3,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import ErrorBoundary from "./components/ErrorBoundary";
 import OfflineIndicator from "./components/OfflineIndicator";
+import UpdateChecker from "./components/UpdateChecker";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 
@@ -11,6 +12,7 @@ const App = () => (
     <Toaster />
     <Sonner />
     <OfflineIndicator />
+    <UpdateChecker />
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Index />} />

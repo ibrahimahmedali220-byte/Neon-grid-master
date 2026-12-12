@@ -48,6 +48,149 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Generate custom Android app icons from public/
+        run: |
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+          fi
+
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const { execFileSync } = require("child_process");
+
+            // 1. Find highest-resolution PNG app icon from manifest.json / manifest.webmanifest / public/
+            const candidates = [];
+            for (const manifestFile of ["public/manifest.json", "public/manifest.webmanifest"]) {
+              if (!fs.existsSync(manifestFile)) continue;
+              try {
+                const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+                for (const icon of manifest.icons || []) {
+                  if (!icon.src || !/\.png$/i.test(icon.src)) continue;
+                  const rel = icon.src.replace(/^\/+/, "");
+                  const fullPath = path.join("public", rel);
+                  if (!fs.existsSync(fullPath)) continue;
+                  const sizeMatch = String(icon.sizes || "").match(/(\d+)/);
+                  const size = sizeMatch ? parseInt(sizeMatch[1], 10) : 0;
+                  const isMaskable = String(icon.purpose || "").includes("maskable");
+                  candidates.push({ fullPath, size, isMaskable });
+                }
+              } catch {}
+            }
+
+            // Fallback well-known icon names in public/
+            for (const fallback of [
+              "public/pwa-512x512.png",
+              "public/icon-512x512.png",
+              "public/icon-512.png",
+              "public/logo.png",
+              "public/512.png",
+            ]) {
+              if (fs.existsSync(fallback)) {
+                candidates.push({ fullPath: fallback, size: 512, isMaskable: false });
+              }
+            }
+
+            // Last-resort fallback: largest PNG file in public/
+            if (candidates.length === 0 && fs.existsSync("public")) {
+              const pngs = fs
+                .readdirSync("public")
+                .filter((f) => /\.png$/i.test(f))
+                .map((f) => {
+                  const fullPath = path.join("public", f);
+                  return { fullPath, size: fs.statSync(fullPath).size, isMaskable: false };
+                });
+              candidates.push(...pngs);
+            }
+
+            if (candidates.length === 0) {
+              throw new Error("No PNG icon found in public/ to generate Android launcher icons.");
+            }
+
+            const nonMaskable = candidates.filter((c) => !c.isMaskable).sort((a, b) => b.size - a.size);
+            const maskable = candidates.filter((c) => c.isMaskable).sort((a, b) => b.size - a.size);
+
+            const baseIcon = (nonMaskable[0] || candidates.sort((a, b) => b.size - a.size)[0]).fullPath;
+            const fgSource = (maskable[0] || { fullPath: baseIcon }).fullPath;
+            console.log("Using Android base icon:", baseIcon);
+            console.log("Using Android adaptive foreground source:", fgSource);
+
+            const resDir = "android/app/src/main/res";
+            const densities = [
+              { name: "mipmap-mdpi", launcher: 48, foreground: 108 },
+              { name: "mipmap-hdpi", launcher: 72, foreground: 162 },
+              { name: "mipmap-xhdpi", launcher: 96, foreground: 216 },
+              { name: "mipmap-xxhdpi", launcher: 144, foreground: 324 },
+              { name: "mipmap-xxxhdpi", launcher: 192, foreground: 432 },
+            ];
+
+            for (const d of densities) {
+              const outDir = path.join(resDir, d.name);
+              fs.mkdirSync(outDir, { recursive: true });
+
+              // Remove any conflicting .webp icons so Android resolves our PNGs cleanly
+              for (const base of ["ic_launcher", "ic_launcher_round", "ic_launcher_foreground"]) {
+                const webpPath = path.join(outDir, `${base}.webp`);
+                if (fs.existsSync(webpPath)) fs.unlinkSync(webpPath);
+              }
+
+              // Standard square/legacy launcher icon
+              execFileSync("convert", [
+                baseIcon,
+                "-resize", `${d.launcher}x${d.launcher}^`,
+                "-gravity", "center",
+                "-extent", `${d.launcher}x${d.launcher}`,
+                path.join(outDir, "ic_launcher.png"),
+              ]);
+
+              // Circular round launcher icon
+              const half = d.launcher / 2;
+              execFileSync("convert", [
+                baseIcon,
+                "-resize", `${d.launcher}x${d.launcher}^`,
+                "-gravity", "center",
+                "-extent", `${d.launcher}x${d.launcher}`,
+                "(",
+                  "-size", `${d.launcher}x${d.launcher}`,
+                  "xc:none",
+                  "-fill", "white",
+                  "-draw", `circle ${half},${half} ${half},0`,
+                ")",
+                "-alpha", "set",
+                "-compose", "DstIn",
+                "-composite",
+                path.join(outDir, "ic_launcher_round.png"),
+              ]);
+
+              // Adaptive icon foreground (centered inside 108dp safe zone on transparent canvas)
+              const innerSize = Math.round(d.foreground * 0.72);
+              execFileSync("convert", [
+                fgSource,
+                "-resize", `${innerSize}x${innerSize}`,
+                "-background", "none",
+                "-gravity", "center",
+                "-extent", `${d.foreground}x${d.foreground}`,
+                path.join(outDir, "ic_launcher_foreground.png"),
+              ]);
+            }
+
+            // Configure #090a0f background color resource for adaptive icons
+            const valuesDir = path.join(resDir, "values");
+            fs.mkdirSync(valuesDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(valuesDir, "ic_launcher_background.xml"),
+              `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#090a0f</color>\n</resources>\n`,
+              "utf8"
+            );
+
+            // Configure mipmap-anydpi-v26 adaptive icon XMLs to use @mipmap/ic_launcher_foreground and #090a0f background
+            const anydpiDir = path.join(resDir, "mipmap-anydpi-v26");
+            fs.mkdirSync(anydpiDir, { recursive: true });
+            const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n</adaptive-icon>\n`;
+            fs.writeFileSync(path.join(anydpiDir, "ic_launcher.xml"), adaptiveXml, "utf8");
+            fs.writeFileSync(path.join(anydpiDir, "ic_launcher_round.xml"), adaptiveXml, "utf8");
+          '
+
       - name: Configure AndroidManifest (portrait lock, app label, dark background)
         env:
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
