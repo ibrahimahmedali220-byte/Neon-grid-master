@@ -434,43 +434,137 @@
     }
   }
 
+  .home-play-breathe {
+    will-change: transform;
+    animation: homePlayBreathe 2.8s ease-in-out infinite;
+  }
+
+  @keyframes homePlayBreathe {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(0, -1.5px, 0) scale(1.018);
+    }
+  }
+
+  .home-play-aura {
+    background: linear-gradient(90deg, rgba(34, 211, 238, 0.72) 0%, rgba(56, 189, 248, 0.65) 45%, rgba(236, 72, 153, 0.72) 100%);
+    will-change: transform, opacity;
+    animation: homePlayAura 2.6s ease-in-out infinite;
+  }
+
+  @keyframes homePlayAura {
+    0%, 100% {
+      transform: scale(0.96);
+      opacity: 0.55;
+    }
+    50% {
+      transform: scale(1.04, 1.18);
+      opacity: 0.9;
+    }
+  }
+
   .home-play-ring {
     will-change: transform, opacity;
     animation: homePlayRing 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   }
 
+  .home-play-ring-delay {
+    will-change: transform, opacity;
+    animation: homePlayRing 2.6s cubic-bezier(0.22, 1, 0.36, 1) 1.3s infinite;
+  }
+
   @keyframes homePlayRing {
     0% {
-      transform: scale(0.98);
-      opacity: 0.65;
+      transform: scale(0.99);
+      opacity: 0.8;
     }
-    70% {
-      transform: scale(1.06, 1.24);
+    75% {
+      transform: scale(1.07, 1.32);
       opacity: 0;
     }
     100% {
-      transform: scale(1.06, 1.24);
+      transform: scale(1.07, 1.32);
       opacity: 0;
     }
+  }
+
+  .home-play-orbit {
+    background: conic-gradient(
+      from 0deg,
+      #22d3ee 0deg,
+      #ffffff 28deg,
+      #38bdf8 62deg,
+      rgba(15, 23, 42, 0.15) 115deg,
+      rgba(15, 23, 42, 0.15) 165deg,
+      #ec4899 205deg,
+      #ffffff 232deg,
+      #a855f7 268deg,
+      rgba(15, 23, 42, 0.15) 315deg,
+      #22d3ee 360deg
+    );
+    will-change: transform;
+    animation: homePlayOrbit 2.4s linear infinite;
+  }
+
+  @keyframes homePlayOrbit {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .home-play-surface {
+    background: linear-gradient(
+      180deg,
+      rgba(103, 232, 249, 0.72) 0%,
+      rgba(14, 165, 233, 0.76) 44%,
+      rgba(12, 74, 132, 0.92) 82%,
+      rgba(49, 20, 96, 0.95) 100%
+    );
   }
 
   .home-play-sheen {
     will-change: transform;
-    animation: homePlaySheen 2.8s ease-in-out infinite;
+    animation: homePlaySheen 2.4s ease-in-out infinite;
   }
 
   @keyframes homePlaySheen {
     0% {
-      transform: translate3d(-140%, 0, 0) skewX(-24deg);
+      transform: translate3d(-160%, 0, 0) skewX(-24deg);
     }
-    45%, 100% {
-      transform: translate3d(260%, 0, 0) skewX(-24deg);
+    46%, 100% {
+      transform: translate3d(320%, 0, 0) skewX(-24deg);
+    }
+  }
+
+  .home-play-sparkle {
+    will-change: transform, opacity;
+    animation: homePlaySparkle 2s ease-in-out infinite;
+  }
+
+  .home-play-sparkle-delay {
+    will-change: transform, opacity;
+    animation: homePlaySparkle 2s ease-in-out 1s infinite;
+  }
+
+  @keyframes homePlaySparkle {
+    0%, 100% {
+      transform: scale(0.55) rotate(0deg);
+      opacity: 0.35;
+    }
+    50% {
+      transform: scale(1.18) rotate(45deg);
+      opacity: 1;
     }
   }
 
   .home-play-icon {
     will-change: transform;
-    animation: homePlayIcon 1.8s ease-in-out infinite;
+    animation: homePlayIcon 1.5s ease-in-out infinite;
   }
 
   @keyframes homePlayIcon {
@@ -478,7 +572,7 @@
       transform: translate3d(0, 0, 0) scale(1);
     }
     50% {
-      transform: translate3d(2px, 0, 0) scale(1.1);
+      transform: translate3d(2.5px, 0, 0) scale(1.14);
     }
   }
 }

@@ -1,4 +1,5 @@
 import { getRankTier } from '@/lib/rankSystem';
+import { GAME_SHARE_URL } from '@/lib/appVersion';
 
 export interface VictoryCardParams {
   playerName: string;
@@ -82,7 +83,7 @@ export const generateVictoryCardBlob = async (params: VictoryCardParams): Promis
   ctx.textAlign = 'center';
   ctx.font = 'bold 42px Orbitron, sans-serif';
   ctx.fillStyle = '#00ffff';
-  ctx.fillText('TIC TAC TOE PREMIUM', 540, 165);
+  ctx.fillText('TIC TAC TOE VEXLYRA', 540, 165);
 
   // Victory Trophy & Headline
   ctx.font = '120px sans-serif';
@@ -164,9 +165,9 @@ export const shareOrDownloadVictoryCard = async (
     const blob = await generateVictoryCardBlob(params);
     if (!blob) return 'failed';
 
-    const shareUrl = `${window.location.origin}/?ref=${encodeURIComponent(params.referralCode)}`;
-    const shareText = `🏆 I just won in Tic Tac Toe Premium (${params.modeLabel})! Join with my code ${params.referralCode} for +20 bonus coins: ${shareUrl}`;
-    const file = new File([blob], 'tic-tac-toe-victory.png', { type: 'image/png' });
+    const shareUrl = `${GAME_SHARE_URL}?ref=${encodeURIComponent(params.referralCode)}`;
+    const shareText = `🏆 I just won in Tic Tac Toe Vexlyra (${params.modeLabel})! Play here & use my code ${params.referralCode} for +20 bonus coins: ${shareUrl}`;
+    const file = new File([blob], 'tic-tac-toe-vexlyra-victory.png', { type: 'image/png' });
 
     if (
       typeof navigator !== 'undefined' &&
@@ -175,9 +176,19 @@ export const shareOrDownloadVictoryCard = async (
       navigator.canShare({ files: [file] })
     ) {
       await navigator.share({
-        title: 'Tic Tac Toe Premium Victory!',
+        title: 'Tic Tac Toe Vexlyra Victory!',
         text: shareText,
+        url: shareUrl,
         files: [file],
+      });
+      return 'shared';
+    }
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      await navigator.share({
+        title: 'Tic Tac Toe Vexlyra Victory!',
+        text: shareText,
+        url: shareUrl,
       });
       return 'shared';
     }
@@ -186,7 +197,7 @@ export const shareOrDownloadVictoryCard = async (
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'tic-tac-toe-victory.png';
+    a.download = 'tic-tac-toe-vexlyra-victory.png';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

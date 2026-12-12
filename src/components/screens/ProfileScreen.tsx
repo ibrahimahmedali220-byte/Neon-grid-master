@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { ArrowLeft, Edit2, Check, Gift, Copy, CheckCheck, Flame, Trophy, User, Camera, Settings, Bot, MessageCircle, Share2, Target } from 'lucide-react';
+import { GAME_SHARE_URL } from '@/lib/appVersion';
 import { motion } from 'framer-motion';
 import CoinDisplay from '../game/CoinDisplay';
 import NeonButton from '../game/NeonButton';
@@ -142,12 +143,12 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   const handleShareInvite = async () => {
-    const inviteUrl = `${window.location.origin}/?ref=${encodeURIComponent(gameState.referralCode)}`;
-    const inviteText = `🎮 Play Tic Tac Toe Premium with me! Use my code ${gameState.referralCode} for +20 FREE coins: ${inviteUrl}`;
+    const inviteUrl = `${GAME_SHARE_URL}?ref=${encodeURIComponent(gameState.referralCode)}`;
+    const inviteText = `🎮 Play Tic Tac Toe Vexlyra with me! Use my code ${gameState.referralCode} for +20 FREE coins: ${inviteUrl}`;
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: 'Join me in Tic Tac Toe Premium!',
+          title: 'Join me in Tic Tac Toe Vexlyra!',
           text: inviteText,
           url: inviteUrl,
         });

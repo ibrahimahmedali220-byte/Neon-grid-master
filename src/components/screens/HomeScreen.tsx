@@ -247,36 +247,81 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* 4. Action Buttons Stack */}
         <section className="w-full max-w-[310px] sm:max-w-[345px] flex flex-col items-center gap-2 sm:gap-2.5">
-          {/* Primary CTA: Animated Glossy Cyan-Blue PLAY NOW */}
-          <div className="relative w-full">
-            {/* Expanding Holographic Pulse Ring */}
+          {/* Primary CTA: Animated Dual-Neon Energy PLAY NOW */}
+          <div className="relative w-full home-play-breathe">
+            {/* Ambient Breathing Cyan-to-Pink Neon Under-Glow */}
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full border border-cyan-300/80 shadow-[0_0_20px_rgba(34,211,238,0.55)] home-play-ring"
+              className="pointer-events-none absolute -inset-1 rounded-full blur-md home-play-aura"
             />
+            {/* Expanding Shockwave Pulse Ring 1 (Electric Cyan) */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full border-2 border-cyan-300/90 shadow-[0_0_20px_rgba(34,211,238,0.7)] home-play-ring"
+            />
+            {/* Expanding Shockwave Pulse Ring 2 (Neon Pink, Staggered) */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-full border-2 border-pink-400/80 shadow-[0_0_20px_rgba(236,72,153,0.65)] home-play-ring-delay"
+            />
+
             <motion.button
               onClick={handlePlay}
-              whileHover={{ scale: 1.025 }}
-              whileTap={{ scale: 0.96 }}
-              className="relative w-full min-h-[48px] sm:min-h-[54px] rounded-full px-6 flex items-center justify-center gap-2.5 overflow-hidden border-2 border-cyan-200/95 shadow-[0_0_24px_rgba(34,211,238,0.62),0_4px_16px_rgba(6,182,212,0.35),inset_0_1.5px_1px_rgba(255,255,255,0.75),inset_0_-8px_18px_rgba(6,95,140,0.72)]"
-              style={{
-                background:
-                  'linear-gradient(180deg, rgba(125, 244, 255, 0.58) 0%, rgba(14, 165, 233, 0.52) 48%, rgba(7, 102, 145, 0.78) 100%)',
-              }}
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+              className="group relative w-full rounded-full p-[2.5px] overflow-hidden shadow-[0_0_28px_rgba(34,211,238,0.65),0_0_46px_rgba(236,72,153,0.32),0_6px_20px_rgba(6,182,212,0.4)]"
             >
-              {/* Top Specular Gloss Strip */}
+              {/* Spinning Dual-Neon Conic Energy Beam Border */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute top-[3px] left-5 right-5 h-[40%] rounded-full bg-gradient-to-b from-white/40 to-transparent"
-              />
-              {/* Animated Diagonal Neon Light Sweep */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent home-play-sheen"
-              />
-              <Play className="relative z-10 w-5 h-5 sm:w-6 sm:h-6 fill-white text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.95)] home-play-icon" />
-              <span className="relative z-10 font-orbitron font-black text-base sm:text-lg tracking-[0.14em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]">
-                PLAY NOW
+                className="pointer-events-none absolute inset-0 flex items-center justify-center"
+              >
+                <span className="w-[150%] aspect-square shrink-0 home-play-orbit" />
+              </span>
+
+              {/* Glossy 3D Cyber-Neon Inner Capsule */}
+              <span className="relative flex w-full min-h-[46px] sm:min-h-[52px] items-center justify-center gap-2.5 rounded-full px-6 overflow-hidden home-play-surface shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.8),inset_0_-8px_18px_rgba(8,28,72,0.82)]">
+                {/* Top Specular Gloss Strip */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-[2px] left-5 right-5 h-[42%] rounded-full bg-gradient-to-b from-white/50 via-cyan-100/20 to-transparent"
+                />
+                {/* Bottom Magenta-Cyan Neon Bounce Rim */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-[2px] left-8 right-8 h-[3px] rounded-full bg-gradient-to-r from-transparent via-pink-300/70 to-transparent blur-[1px]"
+                />
+                {/* Animated Diagonal Plasma Light Sweep */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/60 to-transparent home-play-sheen"
+                />
+
+                {/* Left Twinkling 4-Point Neon Sparkle */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  className="pointer-events-none absolute left-5 top-2.5 w-3 h-3 text-cyan-100 drop-shadow-[0_0_6px_rgba(34,211,238,1)] home-play-sparkle"
+                  fill="currentColor"
+                >
+                  <path d="M8 0L9.8 6.2L16 8L9.8 9.8L8 16L6.2 9.8L0 8L6.2 6.2L8 0Z" />
+                </svg>
+
+                {/* Right Twinkling 4-Point Neon Sparkle */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  className="pointer-events-none absolute right-5 bottom-2 w-2.5 h-2.5 text-pink-200 drop-shadow-[0_0_6px_rgba(244,114,182,1)] home-play-sparkle-delay"
+                  fill="currentColor"
+                >
+                  <path d="M8 0L9.8 6.2L16 8L9.8 9.8L8 16L6.2 9.8L0 8L6.2 6.2L8 0Z" />
+                </svg>
+
+                <Play className="relative z-10 w-5 h-5 sm:w-6 sm:h-6 fill-white text-white drop-shadow-[0_0_12px_rgba(255,255,255,1)] home-play-icon" />
+                <span className="relative z-10 font-orbitron font-black text-base sm:text-lg tracking-[0.16em] text-white [text-shadow:0_0_12px_rgba(165,243,252,0.95),0_2px_6px_rgba(0,0,0,0.65)]">
+                  PLAY NOW
+                </span>
               </span>
             </motion.button>
           </div>

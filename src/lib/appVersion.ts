@@ -1,5 +1,7 @@
 export const APP_VERSION = '1.4.0';
 
+export const GAME_SHARE_URL = 'https://tic-tac-toe-vexlyra.vercel.app/';
+
 export const VERSION_CHECK_URL = 'https://neon-grid-master.vercel.app/version.json';
 
 export interface VersionManifest {

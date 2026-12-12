@@ -10,7 +10,7 @@ function resolveSiteUrl(): string {
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
       : "") ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "") ||
-    "https://neon-grid-masters.vercel.app";
+    "https://tic-tac-toe-vexlyra.vercel.app";
 
   const trimmed = raw.trim().replace(/\/+$/, "");
   if (/^https?:\/\//i.test(trimmed)) {
