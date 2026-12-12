@@ -20,7 +20,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       # Capacitor 8 (@capacitor/android@^8.2.0 / AGP 8.13) requires JDK 21
       - name: Setup Java (JDK 21)
@@ -33,7 +32,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build web app
         run: npm run build
