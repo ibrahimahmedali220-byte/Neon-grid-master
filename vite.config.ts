@@ -125,6 +125,7 @@ Sitemap: ${siteUrl}/sitemap.xml
 
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
+  base: "./",
   server: {
     host: "::",
     port: 3000,

@@ -1,0 +1,150 @@
+name: Build Android APK & AAB
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Build Android APK & Play Store AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Capacitor 8.x (@capacitor/cli@^8.2.0) requires Node >= 22
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # Capacitor 8.x (@capacitor/android@^8.2.0 / AGP 8.13) requires JDK 21
+      - name: Setup Java (JDK 21)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web app
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SITE_URL: ${{ secrets.VITE_SITE_URL }}
+
+      - name: Add Android platform (if missing) and sync Capacitor
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Enforce portrait orientation, app name, and dark launch background
+        env:
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+        run: |
+          node -e '
+            const fs = require("fs");
+
+            // 1. Update AndroidManifest.xml: enforce portrait orientation on MainActivity & safe AdMob meta-data
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let manifest = fs.readFileSync(manifestPath, "utf8");
+
+            manifest = manifest.replace(
+              /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*)(>)/,
+              (match, openTag, closeBracket) => {
+                if (/android:screenOrientation=/.test(openTag)) {
+                  return openTag.replace(/android:screenOrientation="[^"]*"/, "android:screenOrientation=\"portrait\"") + closeBracket;
+                }
+                return `${openTag}\n            android:screenOrientation="portrait"${closeBracket}`;
+              }
+            );
+
+            // Prevent Google Mobile Ads InitProvider crash when @capacitor-community/admob is installed
+            if (!manifest.includes("com.google.android.gms.ads.APPLICATION_ID")) {
+              const appId = process.env.ADMOB_APP_ID || "ca-app-pub-3940256099942544~3347511713";
+              manifest = manifest.replace(
+                "</application>",
+                `    <meta-data\n            android:name="com.google.android.gms.ads.APPLICATION_ID"\n            android:value="${appId}" />\n    </application>`
+              );
+            }
+
+            fs.writeFileSync(manifestPath, manifest, "utf8");
+
+            // 2. Ensure strings.xml uses exact app name "Tic Tac Toe Vexlyra"
+            const stringsPath = "android/app/src/main/res/values/strings.xml";
+            if (fs.existsSync(stringsPath)) {
+              let strings = fs.readFileSync(stringsPath, "utf8");
+              strings = strings
+                .replace(/<string name="app_name">[^<]*<\/string>/, "<string name=\"app_name\">Tic Tac Toe Vexlyra</string>")
+                .replace(/<string name="title_activity_main">[^<]*<\/string>/, "<string name=\"title_activity_main\">Tic Tac Toe Vexlyra</string>");
+              fs.writeFileSync(stringsPath, strings, "utf8");
+            }
+
+            // 3. Ensure dark #090a0f window background in styles.xml to prevent white flash on launch
+            const stylesPath = "android/app/src/main/res/values/styles.xml";
+            if (fs.existsSync(stylesPath)) {
+              let styles = fs.readFileSync(stylesPath, "utf8");
+              if (!styles.includes("#090a0f")) {
+                styles = styles.replace(
+                  /<style name="AppTheme\.NoActionBar"[^>]*>/,
+                  (tag) => `${tag}\n        <item name="android:windowBackground">#090a0f</item>`
+                );
+                fs.writeFileSync(stylesPath, styles, "utf8");
+              }
+            }
+          '
+
+      - name: Configure optional release signing (if keystore secrets are set)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Build Release AAB (Play Store)
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -f "app/release-keystore.jks" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            ./gradlew bundleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release-keystore.jks" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          else
+            ./gradlew bundleRelease
+          fi
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tic-tac-toe-vexlyra-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload Release AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tic-tac-toe-vexlyra-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error

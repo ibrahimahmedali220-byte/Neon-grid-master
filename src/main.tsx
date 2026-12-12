@@ -81,8 +81,12 @@ window.addEventListener("unhandledrejection", (event) => {
 
 createRoot(document.getElementById("root")!).render(<App />);
 
-// Register PWA Service Worker for offline app-shell caching and PWABuilder/TWA readiness
-if ("serviceWorker" in navigator) {
+// Register PWA Service Worker for web/PWA/TWA (native Capacitor serves bundled dist/ assets directly)
+const isCapacitorNative = Boolean(
+  (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+);
+
+if ("serviceWorker" in navigator && !isCapacitorNative) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/" })
