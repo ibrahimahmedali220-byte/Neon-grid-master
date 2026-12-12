@@ -11,8 +11,37 @@
         margin: 0;
         padding: 0;
         overflow-x: hidden;
+        touch-action: manipulation;
+      }
+      html, body, #root, button, div, span, p, h1, h2, h3, img, svg {
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      input, textarea {
+        user-select: text;
+        -webkit-user-select: text;
+        -webkit-touch-callout: default;
+      }
+      img, svg {
+        -webkit-user-drag: none;
       }
     </style>
+    <script>
+      (function () {
+        var lockPortrait = function () {
+          try {
+            if (screen && screen.orientation && typeof screen.orientation.lock === 'function') {
+              screen.orientation.lock('portrait').catch(function () {});
+            }
+          } catch (e) {}
+        };
+        lockPortrait();
+        window.addEventListener('load', lockPortrait, { once: true });
+        window.addEventListener('touchstart', lockPortrait, { once: true, passive: true });
+      })();
+    </script>
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <meta name="msvalidate.01" content="6B8979A380014A16A0F55C414D00F187" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />

@@ -30,6 +30,22 @@ window.addEventListener("click", handleFirstInteractionForOrientation, { passive
 document.addEventListener("fullscreenchange", lockPortraitOrientation);
 window.addEventListener("orientationchange", lockPortraitOrientation);
 
+// Prevent accidental text selection (suppresses Chrome "Touch to Search") & image drag outside inputs
+document.addEventListener("selectstart", (event) => {
+  const target = event.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+    return;
+  }
+  event.preventDefault();
+});
+
+document.addEventListener("dragstart", (event) => {
+  const target = event.target as HTMLElement | null;
+  if (target && (target.tagName === "IMG" || target.tagName === "SVG")) {
+    event.preventDefault();
+  }
+});
+
 // Automatically recover once if Vite hits a stale hashed chunk after a fresh deploy (only when online)
 window.addEventListener("vite:preloadError", (event) => {
   event.preventDefault();
