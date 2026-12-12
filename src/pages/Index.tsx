@@ -3,8 +3,9 @@ import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import { lazyWithRetry } from '@/lib/lazyWithRetry';
 import LoadingScreen from '@/components/screens/LoadingScreen';
 import HomeScreen from '@/components/screens/HomeScreen';
-import AchievementPopup from '@/components/game/AchievementPopup';
-import LevelUpPopup from '@/components/game/LevelUpPopup';
+
+const AchievementPopup = lazyWithRetry(() => import('@/components/game/AchievementPopup'));
+const LevelUpPopup = lazyWithRetry(() => import('@/components/game/LevelUpPopup'));
 
 
 // Lazy load heavy screens with automatic retry & stale-chunk recovery
@@ -522,18 +523,24 @@ const Index: React.FC = () => {
       </Suspense>
 
       {newAchievement && (
-        <AchievementPopup
-          achievement={newAchievement}
-          onClose={() => setNewAchievement(null)}
-        />
+        <Suspense fallback={null}>
+          <AchievementPopup
+            achievement={newAchievement}
+            onClose={() => setNewAchievement(null)}
+          />
+        </Suspense>
       )}
-      <LevelUpPopup
-        level={levelUpData.level}
-        coinsEarned={levelUpData.coins}
-        xpGained={levelUpData.xp}
-        isOpen={showLevelUp}
-        onClose={() => setShowLevelUp(false)}
-      />
+      {showLevelUp && (
+        <Suspense fallback={null}>
+          <LevelUpPopup
+            level={levelUpData.level}
+            coinsEarned={levelUpData.coins}
+            xpGained={levelUpData.xp}
+            isOpen={showLevelUp}
+            onClose={() => setShowLevelUp(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

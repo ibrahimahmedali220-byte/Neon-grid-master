@@ -92,27 +92,27 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
    };
  
   return (
-    <header className="flex items-center justify-between p-4">
+    <header className="flex items-center justify-between p-3 sm:p-4 gap-2">
       {/* Store Button */}
       <button
         onClick={handleStoreClick}
-        className="glass-card p-3 rounded-xl hover:scale-110 transition-transform duration-200 neon-border-cyan"
+        className="glass-card min-w-[48px] min-h-[48px] p-2.5 sm:p-3 rounded-xl flex items-center justify-center hover:scale-110 transition-transform duration-200 neon-border-cyan"
         aria-label="Store"
       >
-        <span className="text-2xl">🛒</span>
+        <span className="text-2xl leading-none">🛒</span>
       </button>
       
       {/* Center - Sound Controls & Coins */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
         {/* Music Control with Dropdown */}
         <div className="relative">
           <motion.button
-            onClick={handleMusicToggle}
+            onClick={() => setShowMusicPanel((prev) => !prev)}
             onContextMenu={(e) => {
               e.preventDefault();
-              setShowMusicPanel(!showMusicPanel);
+              handleMusicToggle();
             }}
-            className={`relative p-2 rounded-lg backdrop-blur-sm border transition-all ${
+            className={`relative min-w-[48px] min-h-[48px] p-2.5 rounded-lg backdrop-blur-sm border flex items-center justify-center transition-all ${
               isMusicPlaying
                 ? 'bg-primary/20 border-primary'
                 : 'glass-card border-border'
@@ -122,8 +122,8 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
                 ? '0 0 15px hsl(180 100% 50% / 0.5), inset 0 0 10px hsl(180 100% 50% / 0.2)'
                 : 'none',
             }}
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.94 }}
             animate={
               isMusicPlaying
                 ? {
@@ -140,14 +140,15 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
                 ? { duration: 1.5, repeat: Infinity, ease: 'easeInOut' }
                 : { duration: 0.2 }
             }
-            aria-label={isMusicPlaying ? "Music On" : "Music Off"}
+            aria-label={isMusicPlaying ? "Music settings (Music On)" : "Music settings (Music Off)"}
+            aria-expanded={showMusicPanel}
           >
             {/* Animated rings when playing */}
             {isMusicPlaying && (
               <motion.div
                 className="absolute inset-0 rounded-lg border border-primary/40"
                 animate={{
-                  scale: [1, 1.3],
+                  scale: [1, 1.2],
                   opacity: [0.5, 0],
                 }}
                 transition={{
@@ -158,16 +159,13 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
               />
             )}
             <Music className={`w-5 h-5 relative z-10 ${isMusicPlaying ? 'text-primary' : 'text-muted-foreground'}`} />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-1 -right-1 p-0.5 rounded-full bg-card border border-border"
+            >
+              <ChevronDown className={`w-3 h-3 text-muted-foreground transition-transform ${showMusicPanel ? 'rotate-180' : ''}`} />
+            </span>
           </motion.button>
-
-          {/* Expand button */}
-          <button
-            onClick={() => setShowMusicPanel(!showMusicPanel)}
-            className="absolute -bottom-1 -right-1 p-0.5 rounded-full bg-card border border-border hover:bg-muted transition-colors"
-            aria-label="Music volume and track settings"
-          >
-            <ChevronDown className={`w-3 h-3 text-muted-foreground transition-transform ${showMusicPanel ? 'rotate-180' : ''}`} />
-          </button>
 
           {/* Music Volume Panel */}
           <AnimatePresence>
@@ -244,7 +242,7 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
         {/* SFX Mute Toggle */}
         <button
           onClick={handleMuteToggle}
-          className="glass-card p-2 rounded-lg hover:scale-110 transition-transform duration-200"
+          className="glass-card min-w-[48px] min-h-[48px] p-2.5 rounded-lg flex items-center justify-center hover:scale-110 transition-transform duration-200"
           aria-label={isMuted ? "Unmute SFX" : "Mute SFX"}
         >
           {isMuted ? (
@@ -260,12 +258,12 @@ const TopBar: React.FC<TopBarProps> = ({ coins, onStoreClick, onProfileClick, is
       {/* Profile Button */}
       <button
         onClick={handleProfileClick}
-        className="hover:scale-110 transition-transform duration-200"
+        className="min-w-[48px] min-h-[48px] flex items-center justify-center hover:scale-110 transition-transform duration-200"
         aria-label="Profile"
       >
         <Avatar className="w-11 h-11 border-2 border-secondary/50">
           {userProfile?.avatar_url ? (
-            <AvatarImage src={userProfile.avatar_url} />
+            <AvatarImage src={userProfile.avatar_url} alt="Player avatar" />
           ) : null}
           <AvatarFallback className="bg-gradient-to-br from-primary to-secondary text-lg">
             {getGameState().selectedAvatar || '👤'}

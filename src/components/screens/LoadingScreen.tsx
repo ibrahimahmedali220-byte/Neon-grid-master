@@ -19,9 +19,10 @@ const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
   const [tip] = useState(() => tips[Math.floor(Math.random() * tips.length)]);
   
   useEffect(() => {
-    // Fixed 3 second loading time
-    const duration = 3000;
+    // Snappy splash duration for fast mobile LCP while preserving intro animation
+    const duration = 850;
     const startTime = Date.now();
+    let completeTimeout: ReturnType<typeof setTimeout> | null = null;
     
     const timer = setInterval(() => {
       const elapsed = Date.now() - startTime;
@@ -31,11 +32,14 @@ const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       
       if (elapsed >= duration) {
         clearInterval(timer);
-        setTimeout(onComplete, 300);
+        completeTimeout = setTimeout(onComplete, 100);
       }
-    }, 50);
+    }, 30);
     
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (completeTimeout) clearTimeout(completeTimeout);
+    };
   }, [onComplete]);
   
   return (
@@ -69,17 +73,16 @@ const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       {/* Main Content */}
       <motion.div 
         className="z-10 flex flex-col items-center"
-        initial={{ opacity: 0, scale: 0.8 }}
+        initial={{ opacity: 1, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.5 }}
+        transition={{ duration: 0.25 }}
       >
         {/* Logo Animation */}
         <div className="relative mb-8">
           <motion.div
             className="text-7xl sm:text-8xl font-orbitron font-black"
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 1, y: 0 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
           >
             <motion.span 
               className="inline-block neon-text-cyan"

@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, Users, Plus, LogIn, Copy, Check, Loader2, Shuffle, Coins, User, Grid3X3 } from 'lucide-react';
 import NeonButton from '../game/NeonButton';
 import { 
-  createRoom, joinRoom, getRoom, GameMatch, 
+  createRoom, joinRoomWithResult, getRoom, GameMatch, 
   joinMatchmaking, subscribeToMatchmaking, leaveMatchmaking, unsubscribeFromMatchmaking
 } from '@/lib/multiplayerStore';
 import { getGameState } from '@/lib/gameStore';
@@ -76,13 +76,20 @@ const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({ onBack, onRoomCre
       return;
     }
     setLoading(true);
-    const room = await joinRoom(roomCode, playerName);
+    const result = await joinRoomWithResult(roomCode, playerName);
     setLoading(false);
 
-    if (room) {
-      onRoomCreated(room, false);
+    if (result.isOwnRoom && result.match) {
+      setCreatedRoom(result.match);
+      setMode('create');
+      toast.info(result.error || 'You created this room — share the code with a friend to join!');
+      return;
+    }
+
+    if (result.match) {
+      onRoomCreated(result.match, false);
     } else {
-      toast.error('Room not found or already full. Make sure you are signed in.');
+      toast.error(result.error || 'Room not found or already full. Make sure you are signed in.');
     }
   };
 

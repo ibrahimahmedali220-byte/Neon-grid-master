@@ -83,17 +83,22 @@ export const createRoom = async (playerName: string, boardSize: number = 3): Pro
   return data as GameMatch;
 };
 
-// Join an existing room (requires authentication)
-export const joinRoom = async (roomCode: string, playerName: string): Promise<GameMatch | null> => {
+export interface JoinRoomResult {
+  match: GameMatch | null;
+  error?: string;
+  isOwnRoom?: boolean;
+}
+
+// Join an existing room with detailed user-friendly validation feedback
+export const joinRoomWithResult = async (roomCode: string, playerName: string): Promise<JoinRoomResult> => {
   const userId = await getAuthUserId();
   if (!userId) {
-    console.error('User must be authenticated to join a room');
-    return null;
+    return { match: null, error: 'Please wait a moment for online sign-in and try again.' };
   }
 
   const normalizedCode = roomCode.trim().toUpperCase();
   if (normalizedCode.length !== 6) {
-    return null;
+    return { match: null, error: 'Please enter a valid 6-character room code.' };
   }
   
   const { data: existingRoom, error: fetchError } = await supabase
@@ -102,19 +107,27 @@ export const joinRoom = async (roomCode: string, playerName: string): Promise<Ga
     .eq('room_code', normalizedCode)
     .maybeSingle();
 
-  if (fetchError || !existingRoom) {
-    console.error('Room not found:', fetchError);
-    return null;
+  if (fetchError) {
+    return { match: null, error: 'Could not look up room right now. Please try again.' };
   }
 
-  if (existingRoom.status !== 'waiting' || existingRoom.player_o_id) {
-    console.error('Room is not available');
-    return null;
+  if (!existingRoom) {
+    return { match: null, error: 'Room not found. Double-check the 6-character code.' };
   }
 
   if (existingRoom.player_x_id === userId) {
-    console.error('Cannot join your own room');
-    return null;
+    if (existingRoom.status === 'waiting') {
+      return {
+        match: existingRoom as GameMatch,
+        isOwnRoom: true,
+        error: 'You created this room — share the code with a friend to join!',
+      };
+    }
+    return { match: null, error: 'You are already the host of this match.' };
+  }
+
+  if (existingRoom.status !== 'waiting' || existingRoom.player_o_id) {
+    return { match: null, error: 'This room is already full or has ended.' };
   }
 
   const safePlayerName = sanitizeTextInput(playerName, 40) || 'Player';
@@ -132,12 +145,17 @@ export const joinRoom = async (roomCode: string, playerName: string): Promise<Ga
     .select()
     .single();
 
-  if (error) {
-    console.error('Error joining room:', error);
-    return null;
+  if (error || !data) {
+    return { match: null, error: 'Could not join this room. It may already be full.' };
   }
 
-  return data as GameMatch;
+  return { match: data as GameMatch };
+};
+
+// Join an existing room (requires authentication)
+export const joinRoom = async (roomCode: string, playerName: string): Promise<GameMatch | null> => {
+  const result = await joinRoomWithResult(roomCode, playerName);
+  return result.isOwnRoom ? null : result.match;
 };
 
 // Get a room by code

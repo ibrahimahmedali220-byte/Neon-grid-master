@@ -3,7 +3,17 @@ import tailwindcssAnimate from "tailwindcss-animate";
 
 export default {
   darkMode: ["class"],
-  content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
+  content: [
+    "./index.html",
+    "./src/App.tsx",
+    "./src/main.tsx",
+    "./src/pages/**/*.{ts,tsx}",
+    "./src/hooks/**/*.{ts,tsx}",
+    "./src/lib/**/*.{ts,tsx}",
+    "./src/components/*.{ts,tsx}",
+    "./src/components/{game,screens,brain,social}/**/*.{ts,tsx}",
+    "./src/components/ui/{avatar,input,progress,scroll-area,slider,sonner,switch,toast,toaster}.tsx",
+  ],
   prefix: "",
   theme: {
     container: {

@@ -2,20 +2,29 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <meta name="msvalidate.01" content="6B8979A380014A16A0F55C414D00F187" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-<meta name="google-site-verification" content="_NMH70g_di0Uldw1Alg8T11w7-Dsg-Y-gdJ3kzHlpbw" />
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PTTCM4FP"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+    <meta name="google-site-verification" content="_NMH70g_di0Uldw1Alg8T11w7-Dsg-Y-gdJ3kzHlpbw" />
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){window.dataLayer.push(arguments);}
+      gtag('js', new Date());
+      window.addEventListener('load', function () {
+        var loadGtm = function () {
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-PTTCM4FP';
+          document.head.appendChild(s);
+        };
+        if ('requestIdleCallback' in window) {
+          window.requestIdleCallback(loadGtm, { timeout: 2500 });
+        } else {
+          setTimeout(loadGtm, 1500);
+        }
+      });
+    </script>
     <meta name="msvalidate.01" content="6B8979A380014A16A0F55C414D00F187" />
     <title>Tic Tac Toe Vexlyra – Free Tic Tac Toe Online &amp; Brain Games</title>
     <meta
@@ -40,16 +49,24 @@
     <link rel="alternate" hreflang="en" href="__SITE_URL__/" />
     <link rel="alternate" hreflang="x-default" href="__SITE_URL__/" />
 
-    <!-- Fonts (Preconnect + Stylesheet for faster LCP without visual change) -->
+    <!-- Fonts (Preconnect + Non-render-blocking Preload for fast mobile LCP) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@300;400;500;600;700&display=swap"
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800;900&family=Rajdhani:wght@400;500;600;700&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800;900&family=Rajdhani:wght@400;500;600;700&display=swap"
+      />
+    </noscript>
 
     <!-- Branding, Icons & PWA -->
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#090a0f" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

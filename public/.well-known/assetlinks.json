@@ -3,9 +3,9 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.neongridmaster.twa",
+      "package_name": "app.vercel.tic_tac_toe_vexlyra.twa",
       "sha256_cert_fingerprints": [
-        "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
+        "A5:A0:27:60:46:D1:53:BD:0B:60:FE:27:03:BB:BC:DB:01:DC:DD:18:3B:4C:F5:1E:12:68:7E:3D:0D:B1:44:4D"
       ]
     }
   }
